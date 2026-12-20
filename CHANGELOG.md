@@ -2,6 +2,16 @@
 
 All notable changes to `laravel-swisseph` will be documented in this file.
 
+## Unreleased
+
+### Fixed
+
+- **A house position Swiss Ephemeris computes with a warning is kept.** `swe_house_pos` sets its message alongside
+  a valid position for Pullen SD (`L`) and Pullen SR (`Q`) ("using simplified algorithm"), for Koch in the
+  circumpolar area ("doubtful result") and for Gauquelin there ("Otto Ludwig procedure"). 1.0.0 and 1.0.1 treated
+  every message as a failure, so with `Section::HOUSE_POSITION` every body of a Pullen chart had a `null`
+  `housePosition`, and `Swisseph::housePosition()` threw. Only a returned 0 is a failure now.
+
 ## v1.0.1 — A body a house system cannot place no longer fails the frame - 2026-12-20
 
 ### Fixed
