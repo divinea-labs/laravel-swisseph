@@ -222,3 +222,14 @@ it('rejects a point that is not a finite ecliptic position', function (float $lo
     'latitude over 90' => [100.0, 90.5],
     'latitude under -90' => [100.0, -91.0],
 ])->throws(InvalidArgumentException::class, 'ecliptic');
+
+// One point asked for directly is not a frame: the failure is the answer, so it throws.
+it('fails for a point the house system cannot place', function () {
+    expect(fn () => app(Swisseph::class)->housePosition(
+        eclipticLongitude: 234.9350009,
+        eclipticLatitude: -4.9656194,
+        at: Carbon::parse('1990-06-15 08:30', 'UTC'),
+        location: new GeoPosition(52.2297, 21.0122),
+        system: HouseSystems::KOCH,
+    ))->toThrow(CalculationFailedException::class, 'Koch house position failed');
+});

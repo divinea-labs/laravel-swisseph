@@ -74,3 +74,22 @@ it('rejects houses without a location and house positions without houses', funct
         ->and(fn () => $service->frame(positionsHousesRequest(['sections' => [Section::HOUSE_POSITION]])))
         ->toThrow(InvalidArgumentException::class, 'House positions need a house system');
 });
+
+// Koch cannot place the mean apogee (ecliptic latitude -4.97°) at this instant and place: the
+// library reports "Koch house position failed in circumpolar area" for that body alone. The frame
+// leaves its house position null and keeps everything else (swetest -b15.6.1990 -ut8:30 -fPj
+// -house21.0122,52.2297,K: Sun 10.6179098, mean apogee 0 with the error).
+it('leaves the house position of a body the library cannot place null and keeps the frame', function () {
+    $frame = app(PositionsService::class)->frame(positionsHousesRequest([
+        'at' => Carbon::parse('1990-06-15 08:30', 'UTC'),
+        'location' => new GeoPosition(52.2297, 21.0122),
+        'houses' => HouseSystems::KOCH,
+        'sections' => [Section::HOUSE_POSITION],
+    ]));
+
+    expect($frame->bodies['mean_apog']->housePosition)->toBeNull()
+        ->and($frame->bodies['mean_apog']->ecliptic->latitude)->toEqualWithDelta(-4.9656194, 1e-6)
+        ->and($frame->bodies['sun']->housePosition)->toEqualWithDelta(10.6179098, 1e-6)
+        ->and($frame->bodies['pluto']->housePosition)->toEqualWithDelta(3.2538690, 1e-6)
+        ->and($frame->houses->cusps[1])->toEqualWithDelta(153.4457509, 1e-6);
+});

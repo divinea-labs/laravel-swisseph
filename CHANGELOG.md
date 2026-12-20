@@ -2,6 +2,17 @@
 
 All notable changes to `laravel-swisseph` will be documented in this file.
 
+## Unreleased
+
+### Fixed
+
+- **One body a house system cannot place no longer fails the frame.** With `Section::HOUSE_POSITION`, Koch cannot
+  place a body off the ecliptic it treats as circumpolar (the mean apogee, about 5° of latitude, fails at
+  mid latitudes) and Placidus fails near the polar circles; 1.0.0 then threw `CalculationFailedException` for the
+  whole frame or series. That body's `housePosition` is now `null` and the rest of the frame is computed.
+  `Swisseph::housePosition()` for one point still throws, now as `Native\HousePositionFailedException` (a
+  `CalculationFailedException`, as before).
+
 ## v1.0.0 — Native Swiss Ephemeris core over PHP FFI - 2026-12-20
 
 1.0 is a rewrite. The package calls the Swiss Ephemeris C library in-process through PHP FFI and builds typed Data

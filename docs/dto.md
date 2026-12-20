@@ -96,7 +96,7 @@ latitude −90…90, longitude −180…180 (east positive), elevation −500…
 | equatorial | `equatorial` | ?EquatorialCoordinates | `EQUATORIAL` |
 | horizontal | `horizontal` | ?HorizontalCoordinates | `HORIZONTAL` |
 | cartesian | `cartesian` | ?CartesianCoordinates | `CARTESIAN` |
-| housePosition | `house_position` | ?float | `HOUSE_POSITION`: 1.0 ≤ x < 13.0 (< 37.0 for Gauquelin sectors) |
+| housePosition | `house_position` | ?float | `HOUSE_POSITION`: 1.0 ≤ x < 13.0 (< 37.0 for Gauquelin sectors); null when the house system cannot place the body |
 | phenomena | `phenomena` | ?Phenomena | `PHENOMENA`; geocentric (topocentric with a topocentric observer), also under a heliocentric or barycentric observer |
 | nodes | `nodes` | ?NodesApsides | `NODES`; **null** for bodies without nodes and apsides (lunar nodes and apsides, fictitious bodies, planetary moons, fixed stars) |
 | gauquelinSector | `gauquelin_sector` | ?float | `GAUQUELIN`: 1.0 ≤ x < 37.0; **null** for a circumpolar body under the rise/set methods 2–5 |
@@ -168,7 +168,8 @@ Helpers: `zenithDistance()` (90° − true altitude), `isAboveHorizon()` (appare
 ### HousePosition
 
 `Data\HousePosition`, returned by `Swisseph::housePosition()`. Keys: `value` (1.0 ≤ x < 13.0, < 37.0 for
-Gauquelin sectors), `requested`, `used` (`HouseSystems` values). `fellBack()`.
+Gauquelin sectors), `requested`, `used` (`HouseSystems` values). `fellBack()`. A point the house system cannot
+place throws `Native\HousePositionFailedException` (a `CalculationFailedException`).
 
 ### CrossingData
 

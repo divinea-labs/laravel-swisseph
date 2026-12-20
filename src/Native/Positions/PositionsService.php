@@ -22,6 +22,7 @@ use DivineaLabs\Swisseph\Enums\Section;
 use DivineaLabs\Swisseph\Native\CalculationOptions;
 use DivineaLabs\Swisseph\Native\Constants as C;
 use DivineaLabs\Swisseph\Native\HouseCalls;
+use DivineaLabs\Swisseph\Native\HousePositionFailedException;
 use DivineaLabs\Swisseph\Native\HousePositionService;
 use DivineaLabs\Swisseph\Native\Library;
 use DivineaLabs\Swisseph\Native\SwissEph;
@@ -182,6 +183,23 @@ final class PositionsService
     }
 
     /**
+     * The house position of one body, or null when the house system cannot place it (Koch for a
+     * body off the ecliptic it treats as circumpolar, Placidus near the polar circles): one body
+     * the system cannot place does not fail the frame.
+     *
+     * @param  Closure(float, float): float  $housePosition
+     * @param  array{0: float, 1: float}  $point  tropical ecliptic longitude and latitude of date
+     */
+    private static function housePositionOrNull(Closure $housePosition, array $point): ?float
+    {
+        try {
+            return $housePosition(...$point);
+        } catch (HousePositionFailedException) {
+            return null;
+        }
+    }
+
+    /**
      * @param  array{xx: list<float>, related: list<float>}  $ecliptic  from BodyCalculator::ecliptic()
      * @param  ?Closure(float, float): float  $housePosition
      */
@@ -197,7 +215,7 @@ final class PositionsService
                 ? $calculator->horizontal($body, $r->location)
                 : null,
             cartesian: in_array(Section::CARTESIAN, $r->sections, true) ? $calculator->cartesian($body) : null,
-            housePosition: $housePosition !== null ? $housePosition(...$calculator->tropicalOfDate($body, $ecliptic)) : null,
+            housePosition: $housePosition !== null ? self::housePositionOrNull($housePosition, $calculator->tropicalOfDate($body, $ecliptic)) : null,
             phenomena: in_array(Section::PHENOMENA, $r->sections, true) ? $calculator->phenomena($body) : null,
             nodes: in_array(Section::NODES, $r->sections, true) ? $calculator->nodes($body) : null,
             gauquelinSector: $r->location !== null && in_array(Section::GAUQUELIN, $r->sections, true)

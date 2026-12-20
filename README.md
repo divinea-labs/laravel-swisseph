@@ -385,7 +385,7 @@ The ecliptic position (longitude, latitude, distance and their speeds) is always
 | `Section::EQUATORIAL` | `equatorial`: right ascension, declination, distance and speeds; `meridianDistance($armc)` | |
 | `Section::HORIZONTAL` | `horizontal`: azimuth (from south, westward), true and apparent altitude; `zenithDistance()`, `isAboveHorizon()` | `location()` |
 | `Section::CARTESIAN` | `cartesian`: x, y, z and speeds, ecliptic and equatorial | |
-| `Section::HOUSE_POSITION` | `housePosition`: 1.0 ≤ x < 13.0 (< 37.0 for Gauquelin sectors) | `location()`, `houses()`; geocentric or topocentric observer |
+| `Section::HOUSE_POSITION` | `housePosition`: 1.0 ≤ x < 13.0 (< 37.0 for Gauquelin sectors); `null` for a body the house system cannot place | `location()`, `houses()`; geocentric or topocentric observer |
 | `Section::PHENOMENA` | `phenomena`: phase angle, phase, elongation, apparent diameter, magnitude | not for fixed stars |
 | `Section::NODES` | `nodes`: ascending and descending node, perihelion, aphelion (`EclipticCoordinates` each) | |
 | `Section::GAUQUELIN` | `gauquelinSector`: 1.0 ≤ x < 37.0 | `location()`; geocentric or topocentric observer |
@@ -537,6 +537,10 @@ $position = Swisseph::housePosition(
 $position->value;        // 1.0 ≤ value < 13.0 (< 37.0 for Gauquelin sectors)
 $position->used;         // PORPHYRY when the requested system fell back
 ```
+
+A point the system cannot place (Koch for a point off the ecliptic it treats as circumpolar, Placidus near the
+polar circles) throws `Native\HousePositionFailedException`. In a frame, such a body's `housePosition` is `null`
+instead.
 
 A sidereal point gets the ayanamsha of the date added back: its house is the house of the same tropical point,
 as in a sidereal frame. `options: new CalculationOptions(...)` overrides the configured ephemeris and corrections

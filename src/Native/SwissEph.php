@@ -228,7 +228,7 @@ final class SwissEph
         $pos = $this->ffi->swe_house_pos($armc, $geoLat, $eps, ord($system), $xpin, $serr);
         $msg = FFI::string($serr);
         if ($msg !== '') {
-            throw new SwissEphException("swe_house_pos({$system}): {$msg}");
+            throw new HousePositionFailedException("swe_house_pos({$system}): {$msg}");
         }
 
         return $pos;

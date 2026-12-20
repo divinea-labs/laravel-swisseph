@@ -166,7 +166,11 @@ Behaviour:
   planetocentric observers. 0.x passed every flag to swetest's sector, so sidereal shifted it.
 - **House position** (`Section::HOUSE_POSITION`) is computed from the tropical position of date, so it is the same
   in sidereal, J2000 and ICRS frames, and it is rejected for heliocentric, barycentric and planetocentric observers.
-  0.x (swetest `-sid`) placed the sidereal longitude against a tropical ARMC, about one ayanamsha off.
+  0.x (swetest `-sid`) placed the sidereal longitude against a tropical ARMC, about one ayanamsha off. A body
+  the house system cannot place (Koch for a body off the ecliptic it treats as circumpolar, such as the mean
+  apogee at mid latitudes; Placidus near the polar circles) has a `null` house position; the rest of the frame
+  is computed. 0.x printed `0` for it (house 1 in a reader that floors the value). From 1.0.1; 1.0.0 failed the
+  whole frame.
 - **Atmosphere**: horizontal coordinates and the refracted Gauquelin methods both use `atmosphere()`, else the
   package default 1013.25 hPa and 15 °C. swetest's Gauquelin column used 0 °C. `atmosphere()` takes both values
   and rejects a pressure below 0 hPa, a temperature below -273.15 °C and NaN or infinite values
