@@ -12,8 +12,7 @@ listed in [UPGRADE.md](UPGRADE.md).
 ### Breaking
 
 - **`ext-ffi` and `libswe.so` (Swiss Ephemeris v2.10.04) are required.** No `swetest` executable is used;
-  `swisseph.executable` and `swisseph.eph_options` are removed (and, from the unreleased FFI branch,
-  `swisseph.engine`).
+  `swisseph.executable` and `swisseph.eph_options` are removed.
 - **Coordinates are `(latitude, longitude[, elevation])`** in every method (`location()`, `local()`), validated
   against the library's ranges (`InvalidLocationException`). 0.x took longitude first.
 - **Apparent positions by default** (light time, aberration, deflection and nutation applied). 0.x always used
@@ -42,7 +41,7 @@ listed in [UPGRADE.md](UPGRADE.md).
   `getMany()`; `HeliacalBuilder::withAtmosphere()` → `atmosphere(pressureHpa:, temperatureC:, humidityPercent:,
   visualRangeKm:)`.
 - **Configuration is validated:** an unknown `SWISSEPH_HOUSESYSTEM` or `SWISSEPH_ON_FALLBACK` throws
-  `InvalidArgumentException` (0.x / the FFI branch silently used Placidus / `log`).
+  `InvalidArgumentException` (0.x silently used Placidus / `log`).
 - **Library errors throw** `CalculationFailedException` with the library's message (unknown star, missing file,
   "no heliacal date found…", "occultation never occurs…") instead of returning meaningless rows or empty
   collections. A timeout throws `CalculationTimedOutException` instead of Symfony's `ProcessTimedOutException`.
