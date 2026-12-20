@@ -30,28 +30,28 @@ it('returns solar eclipses before 1582 with Gregorian dates', function () {
     $global = app(EclipsesBuilder::class)->solar()->global()->from('1200-01-01')->count(2)->get()->all();
     $local = app(EclipsesBuilder::class)->solar()->local(52.0, 21.0)->from('1200-01-01')->count(1)->get()->first();
 
-    expect(array_map(fn ($e) => historicalDatesYmdhis($e->maxAt), $global))->toBe(['1200-01-24 23:33:12', '1200-07-19 22:07:35'])
-        ->and(historicalDatesYmdhis($local?->maxAt))->toBe('1201-12-04 11:23:20');
+    expect(array_map(fn ($e) => historicalDatesYmdhis($e->maxAt), $global))->toBe(['1200-01-24 23:33:08', '1200-07-19 22:07:31'])
+        ->and(historicalDatesYmdhis($local?->maxAt))->toBe('1201-12-04 11:23:14');
 });
 
 it('returns BCE lunar eclipses', function () {
     $eclipse = app(EclipsesBuilder::class)->lunar()->global()->from('-0500-01-01')->count(1)->get()->first();
 
-    expect(historicalDatesYmdhis($eclipse?->maxAt))->toBe('-0500-05-10 05:28:09');
+    expect(historicalDatesYmdhis($eclipse?->maxAt))->toBe('-0500-05-10 05:28:24');
 });
 
 it('returns BCE occultations', function () {
     $global = app(OccultationsBuilder::class)->forBody(PlanetBody::VENUS)->global()->from('-0500-01-01')->count(1)->get()->first();
     $local = app(OccultationsBuilder::class)->forBody(PlanetBody::VENUS)->local(52.0, 21.0)->from('-0500-01-01')->count(1)->get()->first();
 
-    expect(historicalDatesYmdhis($global?->maxAt))->toBe('-0500-08-25 09:49:38')
-        ->and(historicalDatesYmdhis($local?->maxAt))->toBe('-0500-08-25 08:22:19');
+    expect(historicalDatesYmdhis($global?->maxAt))->toBe('-0500-08-25 09:49:53')
+        ->and(historicalDatesYmdhis($local?->maxAt))->toBe('-0500-08-25 08:22:35');
 });
 
 it('returns BCE risings and settings', function () {
     $result = app(RisingsBuilder::class)->at('-0500-01-01')->location(52.0, 21.0)->get();
 
-    expect(historicalDatesYmdhis($result->rise()?->utcAt))->toBe('-0500-01-01 06:56:26')
+    expect(historicalDatesYmdhis($result->rise()?->utcAt))->toBe('-0500-01-01 06:56:27')
         ->and(historicalDatesYmdhis($result->set()?->utcAt))->toBe('-0500-01-01 14:34:42')
         ->and($result->utcDate)->toBe('-0500-01-01');
 });
@@ -59,7 +59,7 @@ it('returns BCE risings and settings', function () {
 it('returns meridian transits before the year 1000', function () {
     $transit = app(MeridianTransitBuilder::class)->location(52.0, 21.0)->forBody(PlanetBody::MOON)->from('0800-01-01')->count(1)->get()->first();
 
-    expect(historicalDatesYmdhis($transit?->upperTransitAt))->toBe('0800-01-01 07:48:10')
+    expect(historicalDatesYmdhis($transit?->upperTransitAt))->toBe('0800-01-01 07:48:11')
         ->and($transit?->date)->toBe('0800-01-01');
 });
 

@@ -104,7 +104,7 @@ it('computes over a restricted SAPI with ffi.enable=preload and opcache.preload'
 
     expect($response['error'] ?? null)->toBeNull($response['message'] ?? '')
         ->and($response['preloaded'])->toBeTrue()
-        ->and($response['longitude'])->toEqualWithDelta(280.3689186985535, 1e-9)
+        ->and($response['longitude'])->toEqualWithDelta(280.3689185203509, 1e-9)
         ->and($response['warning'])->toBeNull()
         ->and($response['server_log'])->not->toContain('Warning'); // "Can't preload unlinked class …"
 });
@@ -118,7 +118,7 @@ it('computes from the configured library when SWISSEPH_LIBRARY is unset at prelo
 
     expect($response['error'] ?? null)->toBeNull($response['message'] ?? '')
         ->and($response['preloaded'])->toBe(is_file('/usr/local/lib/libswe.so'))
-        ->and($response['longitude'])->toEqualWithDelta(280.3689186985535, 1e-9)
+        ->and($response['longitude'])->toEqualWithDelta(280.3689185203509, 1e-9)
         ->and($response['server_log'])->not->toContain('Warning');
 });
 
@@ -129,7 +129,7 @@ it('computes over a restricted SAPI with ffi.enable=1 and no preload', function 
 
     expect($response['error'] ?? null)->toBeNull($response['message'] ?? '')
         ->and($response['preloaded'])->toBeFalse()
-        ->and($response['longitude'])->toEqualWithDelta(280.3689186985535, 1e-9)
+        ->and($response['longitude'])->toEqualWithDelta(280.3689185203509, 1e-9)
         ->and($response['warning'])->toBeNull();
 });
 

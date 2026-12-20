@@ -97,9 +97,9 @@ it('re-applies the ephe path after another instance changed the shared library s
 it('returns the phenomena of a body with the flags of the call', function () {
     $p = $this->swe->phenoUt($this->jd, C::SE_MARS, C::SEFLG_SWIEPH | C::SEFLG_SPEED);
 
-    // swetest -b1.1.2026 -ut12 -p4 -f+-*/=: 1°30'17.1007, 0.999827576, 2°11'5.2413, 0°0'3.8779, 1.117m
+    // swetest -b1.1.2026 -ut12 -p4 -f+-*/=: 1°30'17.1012, 0.999827576, 2°11'5.2421, 0°0'3.8779, 1.117m
     expect($p['attr'])->toHaveCount(5)
-        ->and($p['attr'][0])->toEqualWithDelta(1 + 30 / 60 + 17.1007 / 3600, 1e-7)
+        ->and($p['attr'][0])->toEqualWithDelta(1 + 30 / 60 + 17.1012 / 3600, 1e-7)
         ->and($p['attr'][1])->toEqualWithDelta(0.999827576, 1e-9)
         ->and($p['attr'][4])->toEqualWithDelta(1.117, 5e-4)
         ->and($p['flags'] & SwissEph::EPHEMERIS_MASK)->toBe(C::SEFLG_SWIEPH)

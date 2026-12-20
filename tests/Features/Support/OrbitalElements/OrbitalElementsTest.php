@@ -26,20 +26,20 @@ it('computes the osculating elements of Mars at an instant (UT)', function () {
 
     // swetest -orbel -p4 -b19.12.2026 -ut12:30:00
     expect($elements->body)->toBe(PlanetBody::MARS)
-        ->and($elements->semiAxis)->toEqualWithDelta(1.523792, 5e-7)
+        ->and($elements->semiAxis)->toEqualWithDelta(1.523791, 5e-7)
         ->and($elements->eccentricity)->toEqualWithDelta(0.093378, 5e-7)
-        ->and($elements->inclination)->toEqualWithDelta(1.847423, 5e-7)
-        ->and($elements->meanLongitude)->toEqualWithDelta(116.664676, 5e-7)
-        ->and($elements->timePericenterJd)->toEqualWithDelta(2461125.886224, 5e-7)
-        ->and($elements->synodicCycleDays)->toEqualWithDelta(779.851244, 5e-7);
+        ->and($elements->inclination)->toEqualWithDelta(1.847422, 5e-7)
+        ->and($elements->meanLongitude)->toEqualWithDelta(116.664673, 5e-7)
+        ->and($elements->timePericenterJd)->toEqualWithDelta(2461125.886208, 5e-7)
+        ->and($elements->synodicCycleDays)->toEqualWithDelta(779.851400, 5e-7);
 });
 
 it('gives the time of pericenter as a UT instant', function () {
     $elements = Swisseph::orbitalElements()->forBody(PlanetBody::MARS)->from('2026-12-19 12:30:00')->get();
 
-    // the Julian day is TT (26.03.2026, 09:16:09.8 TT); ΔT is about 69 s
+    // the Julian day is TT (26.03.2026, 09:16:08.4 TT); ΔT is about 69 s
     $seconds = ($elements->timePericenterJd - Calendar::julianDay($elements->timePericenterAt)) * 86400;
-    expect($elements->timePericenterAt->format('Y-m-d H:i'))->toBe('2026-03-26 09:15')
+    expect($elements->timePericenterAt->format('Y-m-d H:i'))->toBe('2026-03-26 09:14')
         ->and($seconds)->toBeGreaterThan(68.0)->toBeLessThan(70.0);
 });
 

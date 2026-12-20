@@ -13,7 +13,7 @@ it('reads a position row', function () {
     expect($rows)->toHaveCount(1)
         ->and($rows[0]['name'])->toBe('Sun')
         ->and($rows[0]['values'])->toHaveCount(1)
-        ->and($rows[0]['values'][0])->toEqualWithDelta(280.5484951, 1e-7);
+        ->and($rows[0]['values'][0])->toEqualWithDelta(280.5484949, 1e-7);
 });
 
 it('reads several columns and bodies', function () {
@@ -34,10 +34,10 @@ it('reads house cusps', function () {
 it('reads the phenomena columns with their angles in degrees', function () {
     $rows = SwetestOracle::phenomena(['b1.1.2024', 'ut12', 'p14', 'head']);
 
-    // Moon, 61°16' 7.0674, 0.740351837, 118°35'35.4880, 0°29'30.4152, -10.991m
+    // Moon, 61°16' 7.0696, 0.740351832, 118°35'35.4858, 0°29'30.4152, -10.991m
     expect(array_column($rows, 'name'))->toBe(['Moon', 'Mars'])
-        ->and($rows[0]['values'][0])->toEqualWithDelta(61 + 16 / 60 + 7.0674 / 3600, 1e-12)
-        ->and($rows[0]['values'][1])->toBe(0.740351837)
+        ->and($rows[0]['values'][0])->toEqualWithDelta(61 + 16 / 60 + 7.0696 / 3600, 1e-12)
+        ->and($rows[0]['values'][1])->toBe(0.740351832)
         ->and($rows[0]['values'][3])->toEqualWithDelta(29 / 60 + 30.4152 / 3600, 1e-12)
         ->and($rows[0]['values'][4])->toBe(-10.991);
 });
@@ -67,7 +67,7 @@ it('reads swetest eclipse events', function () {
         ->and($events[0]['jd'])->toBe(2460409.262040)
         ->and($events[0]['magnitudes'])->toBe([1.0575, 1.0285, 1.1183])
         ->and($events[0]['saros'])->toBe([139, 30])
-        ->and($events[0]['coreShadowKm'])->toBe(-189.355755)
+        ->and($events[0]['coreShadowKm'])->toBe(-189.355759)
         ->and($events[0]['contacts'])->toHaveCount(4)
         ->and(($events[0]['contacts'][0] - 2460408.5) * 86400)->toEqualWithDelta(15 * 3600 + 42 * 60 + 16.8, 1e-4)
         ->and($events[0]['deltaT'])->toBe(69.2)
@@ -86,7 +86,7 @@ it('reads swetest local occultation events with their daylight remark', function
     expect($events)->toHaveCount(1)
         ->and($events[0]['type'])->toBe('total')
         ->and($events[0]['visibility'])->toBe('sunset')
-        ->and($events[0]['magnitudes'])->toBe([144.585699])
+        ->and($events[0]['magnitudes'])->toBe([144.585765])
         ->and($events[0]['saros'])->toBeNull()
         ->and($events[0]['coreShadowKm'])->toBeNull()
         ->and($events[0]['duration'])->toEqualWithDelta(56 * 60 + 29.19, 1e-9)

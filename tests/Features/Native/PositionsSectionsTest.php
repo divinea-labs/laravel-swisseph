@@ -52,8 +52,8 @@ it('fills every requested section', function () {
         ->and(array_keys($sun->cartesian->equatorial))->toBe(['x', 'y', 'z', 'dx', 'dy', 'dz'])
         // the noon Sun in winter at Warsaw, low in the south-southwest (azimuth from south, westward):
         // swetest -b1.1.2024 -ut12 -p0 -fihk -geopos21.0122,52.2297,100
-        ->and($sun->horizontal->azimuth)->toEqualWithDelta(18.9974932, 1e-7)
-        ->and($sun->horizontal->trueAltitude)->toEqualWithDelta(12.7069274, 1e-7);
+        ->and($sun->horizontal->azimuth)->toEqualWithDelta(18.9974934, 1e-7)
+        ->and($sun->horizontal->trueAltitude)->toEqualWithDelta(12.7069273, 1e-7);
 });
 
 it('needs a location for horizontal coordinates', function () {

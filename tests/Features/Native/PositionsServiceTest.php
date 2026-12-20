@@ -55,7 +55,7 @@ it('fills the frame values of a geocentric request', function () {
         ->and($frame->context->ayanamsha)->toBeNull()
         ->and($frame->context->ephemeris)->toBe(EphemerisKind::SWISS)
         ->and($frame->context->flags)->toBe(C::SEFLG_SWIEPH | C::SEFLG_SPEED)
-        ->and($frame->body(PlanetBody::SUN)->ecliptic->longitude)->toEqualWithDelta(280.5484951, 1e-7);
+        ->and($frame->body(PlanetBody::SUN)->ecliptic->longitude)->toEqualWithDelta(280.5484949, 1e-7);
 });
 
 it('maps calculation options to library flags', function () {

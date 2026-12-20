@@ -25,7 +25,7 @@ it('returns non-central total and annular eclipses with their centrality', funct
         ->and($total[0]->maxAt->format('Y-m-d H:i:s'))->toBe('2043-04-09 18:56:34')
         ->and($total[0]->type)->toBe(EclipseType::TOTAL)
         ->and($total[0]->centrality)->toBe(Centrality::NON_CENTRAL)
-        ->and($total[0]->coreShadowKm)->toEqualWithDelta(-139.888364, 1e-6)
+        ->and($total[0]->coreShadowKm)->toEqualWithDelta(-139.888372, 1e-6)
         ->and($total[0]->magnitudes->primary)->toEqualWithDelta(1.0418, 5e-5)
         ->and($annular[0]->maxAt->format('Y-m-d'))->toBe('2043-10-03')
         ->and($annular[0]->centrality)->toBe(Centrality::NON_CENTRAL);
