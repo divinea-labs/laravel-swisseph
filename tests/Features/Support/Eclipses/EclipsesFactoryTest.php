@@ -13,6 +13,6 @@ it('returns an isolated eclipses builder per call', function () {
     $b = Swisseph::eclipses();
 
     // $b is fresh — building it without a kind throws, proving no shared state from $a
-    expect(fn () => $b->build())
+    expect(fn () => $b->get())
         ->toThrow(EclipseKindNotSetException::class);
 });

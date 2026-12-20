@@ -25,7 +25,8 @@ it('holds a saros series and member', function () {
 });
 
 it('holds an eclipse location', function () {
-    $l = new EclipseLocation(-170.6122, 6.4017);
+    $l = new EclipseLocation(6.4017, -170.6122); // latitude first, as everywhere in 1.0
     expect($l->longitude)->toBe(-170.6122);
     expect($l->latitude)->toBe(6.4017);
+    expect(array_keys($l->toArray()))->toBe(['latitude', 'longitude']);
 });

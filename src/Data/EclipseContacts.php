@@ -16,7 +16,8 @@ class EclipseContacts extends Data
      * partialStart/centralStart/centralEnd/partialEnd (penumbral slots null).
      * `centralStart`/`centralEnd` are the inner (umbral/annular) contacts — accurate
      * for both TOTAL and ANNULAR eclipse types.
-     * Local/partial eclipses leave inapplicable slots null (the `-` placeholders).
+     * Slots without a contact are null; a local eclipse also leaves null the contacts not visible
+     * from the place.
      */
     public function __construct(
         public readonly ?Carbon $penumbralStart,

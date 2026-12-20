@@ -17,8 +17,8 @@ class RiseSetResult extends Data
         public readonly string $utcDate,     // always set
         public readonly ?string $localDate,   // null in Mode A
         public readonly ?string $timezone,    // null in Mode A
-        public readonly float $longitude,
         public readonly float $latitude,
+        public readonly float $longitude,
         public readonly float $elevation,
         public readonly DiscMode $discMode,
         /** @var RiseSetEvent[] */

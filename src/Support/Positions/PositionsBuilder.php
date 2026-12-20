@@ -4,617 +4,384 @@ declare(strict_types=1);
 
 namespace DivineaLabs\Swisseph\Support\Positions;
 
+use Carbon\Carbon;
+use Carbon\CarbonInterface;
+use Carbon\CarbonInterval;
 use DivineaLabs\Swisseph\Data\AstroTimeFrame;
 use DivineaLabs\Swisseph\Data\AstroTimeSeries;
-use DivineaLabs\Swisseph\Data\SwissephCommand;
+use DivineaLabs\Swisseph\Data\Frame\BodyRef;
+use DivineaLabs\Swisseph\Data\Frame\GeoPosition;
 use DivineaLabs\Swisseph\Enums\Asteroid;
-use DivineaLabs\Swisseph\Enums\AstroProperties;
-use DivineaLabs\Swisseph\Enums\ComputedValue;
 use DivineaLabs\Swisseph\Enums\FixedStar;
+use DivineaLabs\Swisseph\Enums\GauquelinMethod;
 use DivineaLabs\Swisseph\Enums\HouseSystems;
+use DivineaLabs\Swisseph\Enums\NodesMethod;
 use DivineaLabs\Swisseph\Enums\ObserverPosition;
 use DivineaLabs\Swisseph\Enums\PlanetBody;
-use DivineaLabs\Swisseph\Enums\PlanetBodySelection;
+use DivineaLabs\Swisseph\Enums\Relation;
+use DivineaLabs\Swisseph\Enums\Section;
 use DivineaLabs\Swisseph\Enums\Sidereal;
 use DivineaLabs\Swisseph\Exceptions\InvalidPlanetBodyForPlanetocentricCalculationException;
 use DivineaLabs\Swisseph\Exceptions\InvalidPlanetBodySelectionException;
-use DivineaLabs\Swisseph\Exceptions\InvalidPropertyPassedException;
 use DivineaLabs\Swisseph\Exceptions\InvalidStepCountException;
-use DivineaLabs\Swisseph\Support\Command\SwissephExecutor;
-use DivineaLabs\Swisseph\Support\Concerns\ResolvesSwissephEnvironment;
+use DivineaLabs\Swisseph\Exceptions\LocationNotSetException;
+use DivineaLabs\Swisseph\Native\CalculationOptions;
+use DivineaLabs\Swisseph\Native\Positions\PositionsRequest;
+use DivineaLabs\Swisseph\Native\Positions\PositionsService;
+use Generator;
+use InvalidArgumentException;
 
+/**
+ * Positions of bodies at one instant (get()) or at a fixed step (series() then getSeries() or
+ * cursor()), computed by the library through PositionsService.
+ *
+ * Every setter returns the builder. Settings that need each other (a location for houses,
+ * horizontal coordinates or a topocentric observer; houses for house positions) are checked when
+ * the computation starts, so they can be set in any order.
+ */
 class PositionsBuilder
 {
-    use ResolvesSwissephEnvironment;
+    private ?Carbon $at = null;
 
-    /** @var array<int, string> */
+    private ?GeoPosition $location = null;
+
+    /** @var array<string, BodyRef> by key, in selection order */
     private array $bodies = [];
 
+    private ObserverPosition $observer = ObserverPosition::GEOCENTRIC;
+
+    private ?PlanetBody $center = null;
+
+    private ?Sidereal $sidereal = null;
+
+    /** @var ?array{0: float, 1: float} reference date (JD UT) and ayanamsha there */
+    private ?array $customAyanamsha = null;
+
+    /** @var array<string, Section> */
+    private array $sections = [];
+
+    private ?HouseSystems $houses = null;
+
+    /** @var ?array{pressure: float, temperature: float} */
+    private ?array $atmosphere = null;
+
+    /** @var ?array{0: BodyRef, 1: 'difference'|'midpoint'} */
+    private ?array $relation = null;
+
+    private ?CalculationOptions $options = null;
+
+    private NodesMethod $nodesMethod = NodesMethod::MEAN;
+
+    private GauquelinMethod $gauquelinMethod = GauquelinMethod::WITH_LATITUDE;
+
+    private int $count = 1;
+
+    private float $stepDays = 0.0;
+
+    public function __construct(private readonly PositionsService $service) {}
+
     /**
-     * Extra body-target arguments emitted verbatim after -p (e.g. xfSirius, xs433, xv1).
-     *
-     * @var array<int, string>
+     * The instant to compute (the first frame of a series). A string is read in $timezone (UTC
+     * when null). A Carbon instance is already an instant: $timezone does not change it (frames
+     * are in UTC whatever the zone), so it is not used. Default: now.
      */
-    private array $bodyTargetArgs = [];
-
-    /** @var AstroProperties[] */
-    private array $defaultProperties = [];
-
-    /** @var array<string, AstroProperties> */
-    private array $customProperties = [];
-
-    private float $longitude = -0.001545;
-
-    private float $latitude = 51.477928;
-
-    private float $elevation = 0.0;
-
-    private string $place = 'Greenwich';
-
-    private ?ObserverPosition $observerPosition = null;
-
-    private ?PlanetBody $planetocentricPlanet = null;
-
-    private ?string $siderealOption = null;
-
-    private ?HouseSystems $houseSystem = null;
-
-    /**
-     * Relative-ephemeris mode argument: 'd<code>' (differential) or 'D<code>' (midpoint),
-     * where <code> is the swetest selection code of the reference body. A single slot makes
-     * differential and midpoint mutually exclusive — the last call wins.
-     */
-    private ?string $relativeMode = null;
-
-    private ?int $stepCount = null;
-
-    private ?string $stepSize = null;
-
-    protected ?SwissephExecutor $executor = null;
-
-    protected ?PositionsParser $parser = null;
-
-    public function __construct()
+    public function at(CarbonInterface|string $dateTime, ?string $timezone = null): static
     {
-        $this->bootSwissephEnvironment();
+        $this->at = is_string($dateTime)
+            ? Carbon::parse($dateTime, $timezone ?? 'UTC')->utc()
+            : Carbon::instance($dateTime)->utc();
 
-        // Default properties always included
-        $this->defaultProperties = [
-            AstroProperties::PLANET_INDEX,
-            AstroProperties::PLANET_NAME,
-            AstroProperties::LONGITUDE_DECIMAL,
-            AstroProperties::SPEED_LONGITUDE_DECIMAL,
-        ];
+        return $this;
     }
 
-    /**
-     * Execute the command and return parsed AstroTimeFrame.
-     */
-    public function get(): AstroTimeFrame
+    /** The observer's place; elevation in metres above sea level. */
+    public function location(float $latitude, float $longitude, float $elevation = 0.0, ?string $place = null): static
     {
-        $command = $this->build();
-        $lines = ($this->executor ?? app(SwissephExecutor::class))->run($command);
-
-        return ($this->parser ?? app(PositionsParser::class))->parse($lines, $this);
-    }
-
-    /**
-     * Return the CLI command string without executing.
-     */
-    public function getCliCommand(): string
-    {
-        return $this->build()->toCliString();
-    }
-
-    /**
-     * Function to set location for the calculation.
-     *
-     * @return $this
-     */
-    public function setLocation(float $lon, float $lat, ?string $place = null, float $elevation = 0.0): self
-    {
-        $this->longitude = $lon;
-        $this->latitude = $lat;
-        $this->elevation = $elevation;
-        if ($place !== null) {
-            $this->place = $place;
-        }
+        $this->location = GeoPosition::validated($latitude, $longitude, $elevation, $place);
 
         return $this;
     }
 
     /**
-     * Function to set place name for the calculation.
-     *
-     * @return $this
+     * Bodies to compute, added in call order to the stars, asteroids and moons selected so far.
+     * With no selection at all the default set is computed (PositionsRequest::defaultBodies()).
      */
-    public function setPlace(string $place): self
+    public function bodies(PlanetBody ...$bodies): static
     {
-        $this->place = $place;
+        foreach ($bodies as $body) {
+            $this->select(BodyRef::planet($body));
+        }
 
         return $this;
     }
 
-    /**
-     * Select a fixed star by catalog name (-pf -xf<name>).
-     *
-     * Accepts a FixedStar enum for the curated set, or any raw catalog name
-     * string from ephe/sefstars.txt. The result row's name column carries the
-     * catalog name (e.g. "Sirius,alCMa").
-     *
-     * @return $this
-     */
-    public function selectFixedStar(FixedStar|string $name): self
+    /** Fixed stars by FixedStar case or any catalog name of the library's star file. */
+    public function stars(FixedStar|string ...$stars): static
     {
-        $name = $name instanceof FixedStar ? $name->value : trim($name);
-
-        if ($name === '') {
-            throw InvalidPlanetBodySelectionException::invalidValue($name);
-        }
-
-        $this->bodies = [PlanetBodySelection::FIXED_STAR->value];
-        $this->bodyTargetArgs = ['xf'.$name];
-
-        return $this;
-    }
-
-    /**
-     * Select one or more output-only computed values (Sidereal Time, Delta T,
-     * Ecl. Obliquity, Ayanamsha, Time equation). They are appended to the -p
-     * selector (e.g. -pqo). Ayanamsha additionally requires withSidereal().
-     *
-     * @return $this
-     */
-    public function selectComputedValue(ComputedValue ...$values): self
-    {
-        if ($values === []) {
-            throw InvalidPlanetBodySelectionException::invalidValue('');
-        }
-
-        $this->bodies = array_map(
-            static fn (ComputedValue $v): string => $v->value,
-            $values,
-        );
-        $this->bodyTargetArgs = [];
-
-        return $this;
-    }
-
-    /**
-     * Select an asteroid by its MPC number (-ps -xs<number>).
-     *
-     * Accepts an Asteroid enum for the curated set, or any raw MPC number from
-     * ephe/seasnam.txt.
-     *
-     * @return $this
-     */
-    public function selectAsteroid(Asteroid|int $mpcNumber): self
-    {
-        $mpcNumber = $mpcNumber instanceof Asteroid ? $mpcNumber->value : $mpcNumber;
-
-        if ($mpcNumber <= 0) {
-            throw InvalidPlanetBodySelectionException::invalidValue((string) $mpcNumber);
-        }
-
-        $this->bodies = [PlanetBodySelection::ASTEROID->value];
-        $this->bodyTargetArgs = ['xs'.$mpcNumber];
-
-        return $this;
-    }
-
-    /**
-     * Select a planetary moon by its swetest number (-pv -xv<number>).
-     *
-     * Thin selector: reuses the standard position-row parser. No captured unit
-     * fixture exists yet for -pv output — shape is asserted by
-     * PositionsMoonsIntegrationTest (self-skipping). When that test runs green
-     * against a real binary, the captured block SHOULD be promoted into a
-     * tests/Fixtures/swetest-moon-<n>.txt fixture and a unit parser test added.
-     * SP3: moon unit fixture deferred to integration capture — see PositionsMoonsIntegrationTest.
-     *
-     * @return $this
-     */
-    public function selectMoon(int $number): self
-    {
-        if ($number <= 0) {
-            throw InvalidPlanetBodySelectionException::invalidValue((string) $number);
-        }
-
-        $this->bodies = [PlanetBodySelection::PLANETARY_MOON->value];
-        $this->bodyTargetArgs = ['xv'.$number];
-
-        return $this;
-    }
-
-    /**
-     * Function to select planet bodies for the calculation.
-     *
-     * @return $this
-     */
-    public function selectBodies(PlanetBodySelection|array|string $bodies): self
-    {
-        $this->bodies = [];
-        $this->bodyTargetArgs = []; // reset any -xf/-xs/-xv target from a prior fixed-star/asteroid/moon selection
-
-        if ($bodies instanceof PlanetBodySelection) {
-            $this->bodies[] = $bodies->value;
-
-            return $this;
-        }
-
-        if (is_array($bodies)) {
-            foreach ($bodies as $body) {
-                if (! $body instanceof PlanetBodySelection) {
-                    throw InvalidPlanetBodySelectionException::notEnum($body);
-                }
-                $this->bodies[] = $body->value;
+        foreach ($stars as $star) {
+            $name = $star instanceof FixedStar ? $star->value : trim($star);
+            if ($name === '') {
+                throw InvalidPlanetBodySelectionException::emptyStarName();
             }
-
-            return $this;
+            $this->select(BodyRef::star($name));
         }
-
-        $enum = PlanetBodySelection::tryFrom($bodies);
-        if (! $enum) {
-            throw InvalidPlanetBodySelectionException::invalidValue($bodies);
-        }
-
-        $this->bodies[] = $enum->value;
 
         return $this;
     }
 
-    /**
-     * Function to add custom properties for the calculation.
-     *
-     * @return $this
-     *
-     * @throws InvalidPropertyPassedException
-     */
-    public function withProperties(...$properties): self
+    /** Asteroids by Asteroid case or MPC number (the ephemeris file se<number>s.se1 must exist). */
+    public function asteroids(Asteroid|int ...$numbers): static
     {
-        $flat = [];
-        foreach ($properties as $p) {
-            if (is_array($p)) {
-                foreach ($p as $item) {
-                    if (! $item instanceof AstroProperties) {
-                        throw new InvalidPropertyPassedException($item);
-                    }
-                    $flat[] = $item;
-                }
-            } else {
-                if (! $p instanceof AstroProperties) {
-                    throw new InvalidPropertyPassedException($p);
-                }
-                $flat[] = $p;
+        foreach ($numbers as $number) {
+            $number = $number instanceof Asteroid ? $number->value : $number;
+            if ($number <= 0) {
+                throw InvalidPlanetBodySelectionException::nonPositiveNumber('asteroid', $number);
             }
+            $this->select(BodyRef::asteroid($number));
         }
 
-        foreach ($flat as $property) {
-            if (in_array($property, $this->defaultProperties, true)) {
-                continue; // ignore duplicates
+        return $this;
+    }
+
+    /** Planetary moons by their library number, e.g. 9501 for Io. */
+    public function planetaryMoons(int ...$numbers): static
+    {
+        foreach ($numbers as $number) {
+            if ($number <= 0) {
+                throw InvalidPlanetBodySelectionException::nonPositiveNumber('planetary moon', $number);
             }
-            $this->customProperties[$property->value] = $property;
+            $this->select(BodyRef::planetaryMoon($number));
         }
 
         return $this;
     }
 
-    /**
-     * Function to include house calculations.
-     *
-     * @return $this
-     */
-    public function withHouses(?HouseSystems $system = null): self
+    /** Where the positions are seen from; the planetocentric observer needs its centre body. */
+    public function observer(ObserverPosition $position, ?PlanetBody $center = null): static
     {
-        $default = config('swisseph.default_house_system');
+        if ($position === ObserverPosition::PLANETOCENTRIC && $center === null) {
+            throw new InvalidPlanetBodyForPlanetocentricCalculationException;
+        }
+        if ($position !== ObserverPosition::PLANETOCENTRIC && $center !== null) {
+            throw new InvalidArgumentException('A centre body is only used by the planetocentric observer.');
+        }
 
-        $this->houseSystem = $system
-            ?? ($default instanceof HouseSystems ? $default : HouseSystems::tryFrom((string) $default))
-            ?? HouseSystems::PLACIDUS;
+        $this->observer = $position;
+        $this->center = $center;
 
-        $this->customProperties[AstroProperties::HOUSE_POSITION_DEGREES->value]
-            = AstroProperties::HOUSE_POSITION_DEGREES;
+        return $this;
+    }
 
-        $this->customProperties[AstroProperties::HOUSE_POSITION_DEGREES_DECIMAL->value]
-            = AstroProperties::HOUSE_POSITION_DEGREES_DECIMAL;
-
-        $this->customProperties[AstroProperties::HOUSE_NUMBER_DECIMAL->value]
-            = AstroProperties::HOUSE_NUMBER_DECIMAL;
+    /** Sidereal positions in the given mode; replaces a custom ayanamsha. */
+    public function sidereal(Sidereal $mode): static
+    {
+        $this->sidereal = $mode;
+        $this->customAyanamsha = null;
 
         return $this;
     }
 
     /**
-     * Function to set observer position for the calculation.
-     *
-     * @return $this
+     * Sidereal positions with a custom ayanamsha: its value in degrees at a reference date
+     * (Julian day, UT). Replaces a sidereal mode.
      */
-    public function setObserverPosition(ObserverPosition $position, ?PlanetBody $planet = null): self
+    public function siderealCustom(float $t0JulianDay, float $ayanamshaAtT0): static
     {
-        $this->observerPosition = $position;
-        $this->planetocentricPlanet = $planet;
+        $this->customAyanamsha = [$t0JulianDay, $ayanamshaAtT0];
+        $this->sidereal = null;
 
         return $this;
     }
 
-    /**
-     * Function to set sidereal calculation options.
-     *
-     * @return $this
-     */
-    public function withSidereal(
-        Sidereal $sidereal,
-        bool $eclipticPlaneProjection = false,
-        bool $solarSystemProjection = false
-    ): self {
-        if ($eclipticPlaneProjection) {
-            $this->siderealOption = 'sidt0'.$sidereal->value;
-        } elseif ($solarSystemProjection) {
-            $this->siderealOption = 'sidsp'.$sidereal->value;
-        } else {
-            $this->siderealOption = 'sid'.$sidereal->value;
+    /** Sections computed beyond the ecliptic position, which is always there. */
+    public function with(Section ...$sections): static
+    {
+        foreach ($sections as $section) {
+            $this->sections[$section->value] = $section;
         }
 
         return $this;
     }
 
-    /**
-     * Function to set custom sidereal calculation options.
-     *
-     * @return $this
-     */
-    public function withCustomSidereal(
-        float $julianDay,
-        float $ayanamsha,
-        bool $ayanamshaInUT = true,
-        bool $eclipticPlaneProjection = false,
-        bool $solarSystemProjection = false
-    ): self {
-        $options = [];
+    /** House cusps and angles of the given system (null: config swisseph.default_house_system). */
+    public function houses(?HouseSystems $system = null): static
+    {
+        $this->houses = $system ?? self::configuredHouseSystem();
 
-        if ($ayanamshaInUT) {
-            $options[] = 'jdisut';
+        return $this;
+    }
+
+    /** How Section::NODES computes the nodes and apsides; default NodesMethod::MEAN. */
+    public function nodesMethod(NodesMethod $method): static
+    {
+        $this->nodesMethod = $method;
+
+        return $this;
+    }
+
+    /** How Section::GAUQUELIN places the bodies in the sectors; default GauquelinMethod::WITH_LATITUDE. */
+    public function gauquelinMethod(GauquelinMethod $method): static
+    {
+        $this->gauquelinMethod = $method;
+
+        return $this;
+    }
+
+    /**
+     * Pressure (hPa) and temperature (°C) for the refraction of Section::HORIZONTAL and of the
+     * refracted Gauquelin rise/set methods. Both are required and checked: a finite pressure
+     * >= 0 and a finite temperature >= -273.15 °C, else InvalidArgumentException. At 0 hPa the
+     * library estimates the pressure from the location's elevation. These are physical bounds
+     * only: the library's refraction formula (swe_azalt(), Sinclair) loses meaning well before
+     * them, below about -160 °C.
+     */
+    public function atmosphere(float $pressureHpa, float $temperatureC): static
+    {
+        if (! is_finite($pressureHpa) || $pressureHpa < 0.0) {
+            throw new InvalidArgumentException("Atmospheric pressure must be a finite number of hPa >= 0, got {$pressureHpa}.");
+        }
+        if (! is_finite($temperatureC) || $temperatureC < -273.15) {
+            throw new InvalidArgumentException("Temperature must be a finite number of °C >= -273.15, got {$temperatureC}.");
         }
 
-        if ($eclipticPlaneProjection || $solarSystemProjection) {
-            $options[] = $eclipticPlaneProjection ? 'eclt0' : 'ssyplane';
-        }
-
-        $this->siderealOption =
-            'sidudef'.implode(',', array_merge([$julianDay, $ayanamsha], $options));
+        $this->atmosphere = ['pressure' => $pressureHpa, 'temperature' => $temperatureC];
 
         return $this;
     }
 
-    /**
-     * Differential ephemeris: print the longitude/latitude difference between the reference
-     * body and each selected body. Emits -d<code> where <code> is the reference's swetest
-     * selection code (e.g. Sun -> '0' -> -d0, Chiron -> 'D' -> -dD). The output name column
-     * becomes "A-B" (e.g. "Mer-Sun").
-     *
-     * NOTE: the reference is a PlanetBodySelection (swetest selection code), NOT a PlanetBody
-     * (internal number). swetest reads -d/-D references the same way as -p, so -d15 would be
-     * parsed as code '1' then '5' (Moon...), not "body 15" — using the selection code is the
-     * only correct mapping for asteroids/Chiron/etc.
-     *
-     * Mutually exclusive with midpointTo(): the last call wins.
-     */
-    public function differentialTo(PlanetBodySelection $reference): self
+    /** Ecliptic and equatorial positions as the difference to, or the midpoint with, $reference. */
+    public function relativeTo(PlanetBody $reference, Relation $relation): static
     {
-        $this->relativeMode = 'd'.$reference->value;
+        $this->relation = [BodyRef::planet($reference), $relation->value];
 
         return $this;
     }
 
-    /**
-     * Midpoint ephemeris: print the midpoint between the reference body and each selected body.
-     * Emits -D<code> (e.g. Chiron -> 'D' -> -DD). The output name column becomes "A/B"
-     * (e.g. "Sat/Chi"). See differentialTo() for why the reference is a PlanetBodySelection.
-     *
-     * Mutually exclusive with differentialTo(): the last call wins.
-     */
-    public function midpointTo(PlanetBodySelection $reference): self
+    /** Ephemeris and corrections; default: CalculationOptions::fromConfig(). */
+    public function options(CalculationOptions $options): static
     {
-        $this->relativeMode = 'D'.$reference->value;
+        $this->options = $options;
 
         return $this;
     }
 
     /**
-     * Request a batch ephemeris run: emit N time-stepped frames in ONE process.
-     *
-     * @param  int  $count  Number of frames (`-n<count>`); must be >= 1.
-     * @param  string|null  $stepSize  Raw swetest step token (`-s<stepSize>`):
-     *                                 bare = days (`1`, `6`), `m` = minutes (`15m`; `360m` = 6h —
-     *                                 there is NO hour suffix), `mo` = months (`3mo`),
-     *                                 `y` = years (`10y`), `s` = seconds (`1s`). Sub-day works.
-     *
-     * @throws InvalidStepCountException
+     * $count frames from at(), $step apart: a CarbonInterval of fixed length (days, hours,
+     * minutes…; not months or years) or a number of days. A negative step goes back in time;
+     * a step shorter than a microsecond (frame times are rounded to it), zero included, is only
+     * accepted for one frame.
      */
-    public function steps(int $count, ?string $stepSize = null): self
+    public function series(int $count, CarbonInterval|float $step): static
     {
         if ($count < 1) {
             throw InvalidStepCountException::mustBePositive($count);
         }
 
-        $this->stepCount = $count;
-        $this->stepSize = $stepSize;
-
-        // Each frame must be timestamp-prefixed so the parser can group rows.
-        // T must be the FIRST element of the emitted -f sequence.
-        // If the caller already placed T in $customProperties (via withProperties() before
-        // steps()), remove it from there so it does not end up appended after the defaults.
-        unset($this->customProperties[AstroProperties::DATE_FORMAT_DD_MM_YYYY->value]);
-
-        // Now ensure T leads $defaultProperties (prepend if not already first).
-        if (($this->defaultProperties[0] ?? null) !== AstroProperties::DATE_FORMAT_DD_MM_YYYY) {
-            // Remove any stale occurrence deeper in defaultProperties (defensive).
-            $this->defaultProperties = array_values(array_filter(
-                $this->defaultProperties,
-                static fn (AstroProperties $p) => $p !== AstroProperties::DATE_FORMAT_DD_MM_YYYY,
-            ));
-            array_unshift($this->defaultProperties, AstroProperties::DATE_FORMAT_DD_MM_YYYY);
+        if ($step instanceof CarbonInterval) {
+            if ($step->y !== 0 || $step->m !== 0) {
+                throw new InvalidArgumentException('A series step must have a fixed length: months and years vary, use days.');
+            }
+            $step = $step->totalSeconds / 86400.0;
         }
+        if (! is_finite($step)) {
+            throw new InvalidArgumentException('A series step must be a finite number of days.');
+        }
+        // frame times are start + round(n·step) microseconds: a shorter step repeats an instant
+        // (the tolerance keeps a step of 1e-6 / 86400 days, a microsecond less a rounding error)
+        if ($count > 1 && abs($step * 86_400_000_000.0) < 1.0 - 1e-9) {
+            throw new InvalidArgumentException("A series of {$count} frames needs a step of at least a microsecond: a shorter step repeats the same instant.");
+        }
+
+        $this->count = $count;
+        $this->stepDays = $step;
 
         return $this;
     }
 
-    /**
-     * Execute the command and return a time series of N frames (batch ephemeris).
-     */
-    public function getSeries(): AstroTimeSeries
+    /** The frame at at(). */
+    public function get(): AstroTimeFrame
     {
-        $command = $this->build();
-        $lines = ($this->executor ?? app(SwissephExecutor::class))->run($command);
-
-        return ($this->parser ?? app(PositionsParser::class))->parseSeries($lines, $this);
+        return $this->service->frame($this->request());
     }
 
-    public function build(): SwissephCommand
+    /** Every frame of series() (one frame without it). */
+    public function getSeries(): AstroTimeSeries
     {
-        $args = [
-            $this->epheDirArg(),
-            ...$this->ephOptionArgs(),
-            $this->dateArg(),
-            $this->utTimeArg(),
-            $this->buildBodies(),
-            ...$this->bodyTargetArgs,
-        ];
+        return new AstroTimeSeries(iterator_to_array($this->cursor(), false));
+    }
 
-        if ($this->relativeMode !== null) {
-            $args[] = $this->relativeMode;
-        }
+    /**
+     * The frames of series() one at a time, computed as they are consumed: memory stays flat
+     * however long the series. The request is validated here, before the first frame.
+     *
+     * @return Generator<int, AstroTimeFrame>
+     */
+    public function cursor(): Generator
+    {
+        return $this->service->frames($this->request(), $this->count, $this->stepDays);
+    }
 
-        // SP4: batch ephemeris steps
-        if ($this->stepCount !== null) {
-            $args[] = 'n'.$this->stepCount;
+    private function select(BodyRef $body): void
+    {
+        $this->bodies[$body->key()] ??= $body;
+    }
 
-            if ($this->stepSize !== null && $this->stepSize !== '') {
-                $args[] = 's'.$this->stepSize;
+    private function request(): PositionsRequest
+    {
+        $this->validate();
+
+        return new PositionsRequest(
+            at: $this->at ?? Carbon::now('UTC'),
+            bodies: $this->bodies !== [] ? array_values($this->bodies) : PositionsRequest::defaultBodies(),
+            location: $this->location,
+            observer: $this->observer,
+            center: $this->center,
+            sidereal: $this->sidereal,
+            ayanT0: $this->customAyanamsha[0] ?? null,
+            ayan0: $this->customAyanamsha[1] ?? null,
+            sections: array_values($this->sections),
+            houses: $this->houses,
+            options: $this->options ?? CalculationOptions::fromConfig(),
+            relation: $this->relation,
+            atmosphere: $this->atmosphere,
+            nodesMethod: $this->nodesMethod,
+            gauquelinMethod: $this->gauquelinMethod,
+        );
+    }
+
+    private function validate(): void
+    {
+        if ($this->location === null) {
+            $needs = match (true) {
+                isset($this->sections[Section::HORIZONTAL->value]) => 'Horizontal coordinates',
+                isset($this->sections[Section::HOUSE_POSITION->value]) => 'House positions',
+                isset($this->sections[Section::GAUQUELIN->value]) => 'Gauquelin sectors',
+                $this->houses !== null => 'Houses',
+                $this->observer === ObserverPosition::TOPOCENTRIC => 'Topocentric positions',
+                default => null,
+            };
+            if ($needs !== null) {
+                throw LocationNotSetException::for($needs);
             }
         }
 
-        if ($houses = $this->buildHouses()) {
-            $args[] = $houses;
+        if ($this->houses === null && isset($this->sections[Section::HOUSE_POSITION->value])) {
+            throw new InvalidArgumentException('House positions need a house system: call houses() first.');
+        }
+    }
+
+    /** The house system of config swisseph.default_house_system; throws InvalidArgumentException when unknown. */
+    public static function configuredHouseSystem(): HouseSystems
+    {
+        $default = config('swisseph.default_house_system') ?? HouseSystems::PLACIDUS->value;
+        if ($default instanceof HouseSystems) {
+            return $default;
         }
 
-        if ($this->siderealOption) {
-            $args[] = $this->siderealOption;
-        }
-
-        if ($observer = $this->buildObserver()) {
-            $args[] = $observer;
-        }
-
-        $args[] = $this->buildPropertiesSequence();
-        $args[] = 'gPPP';
-        $args[] = 'head';
-
-        return new SwissephCommand(
-            executable: $this->executable,
-            arguments: $args
-        );
-    }
-
-    /**
-     * Getter for place.
-     */
-    public function getPlace(): string
-    {
-        return $this->place;
-    }
-
-    /**
-     * Getter for latitude.
-     */
-    public function getLatitude(): ?float
-    {
-        return $this->latitude;
-    }
-
-    /**
-     * Getter for longitude.
-     */
-    public function getLongitude(): ?float
-    {
-        return $this->longitude;
-    }
-
-    /**
-     * Getter for house system.
-     */
-    public function getHouseSystem(): ?HouseSystems
-    {
-        return $this->houseSystem;
-    }
-
-    /**
-     * Getter for properties sequence.
-     */
-    public function getProperties(): array
-    {
-        return array_merge(
-            $this->defaultProperties,
-            array_values($this->customProperties)
-        );
-    }
-
-    /**
-     * Function to build planet bodies argument.
-     */
-    private function buildBodies(): string
-    {
-        if (empty($this->bodies)) {
-            $this->bodies[] = PlanetBodySelection::DEFAULT_FACTORS->value;
-        }
-
-        return 'p'.implode('', $this->bodies);
-    }
-
-    /**
-     * Function to build properties sequence argument.
-     */
-    private function buildPropertiesSequence(): string
-    {
-        $sequence = array_merge(
-            $this->defaultProperties,
-            array_values($this->customProperties)
-        );
-
-        return 'f'.implode('', array_map(fn ($p) => $p->value, $sequence));
-    }
-
-    /**
-     * Function to build houses argument.
-     */
-    private function buildHouses(): ?string
-    {
-        if (! $this->houseSystem) {
-            return null;
-        }
-
-        return 'house'.$this->fmt($this->longitude).','.$this->fmt($this->latitude).','.$this->houseSystem->value;
-    }
-
-    /**
-     * Function to build observer position argument.
-     *
-     * @throws InvalidPlanetBodyForPlanetocentricCalculationException
-     */
-    private function buildObserver(): ?string
-    {
-        if ($this->observerPosition === null) {
-            return null;
-        }
-
-        return match ($this->observerPosition) {
-            ObserverPosition::TOPOCENTRIC => "topo{$this->fmt($this->longitude)},{$this->fmt($this->latitude)},{$this->fmt($this->elevation)}",
-
-            ObserverPosition::PLANETOCENTRIC => $this->planetocentricPlanet
-                ? 'pc'.$this->planetocentricPlanet->value
-                : throw new InvalidPlanetBodyForPlanetocentricCalculationException,
-
-            default => $this->observerPosition->value,
-        };
+        return HouseSystems::tryFrom(is_scalar($default) ? (string) $default : '') ?? throw new InvalidArgumentException(sprintf(
+            'Unknown swisseph.default_house_system "%s" (SWISSEPH_HOUSESYSTEM): expected one of %s.',
+            is_scalar($default) ? (string) $default : get_debug_type($default),
+            implode(', ', array_map(static fn (HouseSystems $s): string => $s->value, HouseSystems::cases())),
+        ));
     }
 }

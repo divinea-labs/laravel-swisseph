@@ -11,11 +11,12 @@ use Spatie\LaravelData\Data;
 class HeliacalEventData extends Data
 {
     public function __construct(
-        /** Body or star name as printed by swetest (e.g. "Venus"). */
+        /** The body's name in the library (e.g. "Venus"), or the star name as given. */
         public readonly string $body,
         public readonly HeliacalEventType $type,
         /** Main event time (UT). */
         public readonly Carbon $at,
+        /** Julian day (UT) of $at. */
         public readonly float $julianDay,
         /** Optimum visibility time (UT). */
         public readonly Carbon $optimumAt,

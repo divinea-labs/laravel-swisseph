@@ -31,7 +31,7 @@ it('allows null contacts', function () {
 });
 
 it('holds a decimal-degree location', function () {
-    $loc = new OccultationLocation(longitude: 107.116667, latitude: 72.583333);
+    $loc = new OccultationLocation(72.583333, 107.116667); // latitude first, as everywhere in 1.0
 
     expect($loc->longitude)->toBe(107.116667);
     expect($loc->latitude)->toBe(72.583333);

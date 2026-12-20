@@ -10,7 +10,7 @@ use DivineaLabs\Swisseph\Enums\EclipseKind;
 use DivineaLabs\Swisseph\Enums\EclipseScope;
 use DivineaLabs\Swisseph\Enums\EclipseType;
 
-function makeSolarGlobalEvent(): EclipseEventData
+function eclipseEventDataSolarGlobal(): EclipseEventData
 {
     return new EclipseEventData(
         kind: EclipseKind::SOLAR,
@@ -22,14 +22,14 @@ function makeSolarGlobalEvent(): EclipseEventData
         magnitudes: new EclipseMagnitudes(1.0395, 1.0178, 1.0806),
         saros: new SarosSeries(126, 48),
         contacts: new EclipseContacts(null, null, null, null, null, null),
-        location: new EclipseLocation(-25.0944, 65.1652),
+        location: new EclipseLocation(latitude: 65.1652, longitude: -25.0944),
         coreShadowKm: -132.445818,
         duration: 138.03,
     );
 }
 
 it('reports solar / total / global accessors', function () {
-    $e = makeSolarGlobalEvent();
+    $e = eclipseEventDataSolarGlobal();
     expect($e->isSolar())->toBeTrue();
     expect($e->isLunar())->toBeFalse();
     expect($e->isTotal())->toBeTrue();

@@ -1,0 +1,150 @@
+name: native
+
+# FFI engine + parity tests against a swetest built from the same Swiss Ephemeris pin.
+# Linux only: the main run-tests matrix skips these tests where libswe.so is absent.
+
+on:
+  push:
+    paths:
+      - '**.php'
+      - 'native/**'
+      - 'tests/fpm/**'
+      - '.github/workflows/native.yml'
+      - 'composer.json'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: true
+      matrix:
+        php: [8.4, 8.3]
+
+    name: native P${{ matrix.php }}
+
+    env:
+      SWISSEPH_TAG: v2.10.04
+      SWISSEPH_TEST_LIBRARY: ${{ github.workspace }}/build/native/libswe.so
+      SWISSEPH_TEST_SWETEST: ${{ github.workspace }}/build/native/swetest
+      SWISSEPH_TEST_EPHE: ${{ github.workspace }}/build/ephe
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: ffi, opcache, dom, curl, libxml, mbstring, zip, intl, fileinfo
+          coverage: none
+
+      - name: Cache Swiss Ephemeris build and data
+        id: swe-cache
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: swisseph-${{ env.SWISSEPH_TAG }}-${{ hashFiles('native/build.sh', '.github/workflows/native.yml') }}
+
+      - name: Build libswe.so and swetest
+        if: steps.swe-cache.outputs.cache-hit != 'true'
+        run: native/build.sh --with-swetest build/native
+
+      - name: Fetch ephemeris subset
+        if: steps.swe-cache.outputs.cache-hit != 'true'
+        run: |
+          # The centuries the test suite pins: 1800 (default), 1200 and 600 CE, 600 and 1200 BCE
+          # (m06, m12), 2400 (_24), 3000 and 4800 CE. A missing file silently becomes Moshier and breaks the oracle values.
+          files=""
+          for c in _18 _12 _06 m06 m12 _24 _30 _48; do files="$files ephe/sepl$c.se1 ephe/semo$c.se1 ephe/seas$c.se1"; done
+          # init + fetch of the tag (as native/build.sh): `clone --depth 1 --branch <annotated tag>` warns "is not a commit".
+          git init --quiet /tmp/swe
+          git -C /tmp/swe sparse-checkout set --no-cone $files ephe/sefstars.txt ephe/seorbel.txt ephe/seasnam.txt ephe/sat/sepm9501.se1
+          git -C /tmp/swe fetch --quiet --depth 1 --filter=blob:none https://github.com/aloistr/swisseph.git "refs/tags/$SWISSEPH_TAG:refs/tags/$SWISSEPH_TAG"
+          git -C /tmp/swe -c advice.detachedHead=false checkout --quiet "refs/tags/$SWISSEPH_TAG^{commit}"
+          # The commit native/build.sh pins for the tag: a moved tag would silently change the data.
+          pinned="$(sed -n 's/^PINNED_COMMIT="\(.*\)"$/\1/p' native/build.sh)"
+          actual="$(git -C /tmp/swe rev-parse HEAD)"
+          if [ -z "$pinned" ] || [ "$actual" != "$pinned" ]; then echo "::error::tag $SWISSEPH_TAG is commit $actual, native/build.sh pins '$pinned'"; exit 1; fi
+          mkdir -p build/ephe
+          cp -r /tmp/swe/ephe/* build/ephe/
+          # Asteroid files are not in the upstream repo: the mirror swisseph:install uses (Psyche, Eros).
+          for f in se00016s.se1 se00433s.se1; do
+            curl -sSfL --retry 3 -o "build/ephe/$f" "https://ephe.scryr.io/ephe/ast0/$f"
+          done
+
+      - name: Install dependencies
+        run: composer update --prefer-stable --prefer-dist --no-interaction -W
+
+      - name: Execute full suite against libswe.so + swetest (nothing may skip)
+        run: vendor/bin/pest --ci --fail-on-skipped
+
+  # The runtime setups of the README on a real PHP-FPM + nginx (tests/fpm/run.sh): the cli-server
+  # tests above cannot run a root master with opcache.preload_user, where PHP forbids FFI::load().
+  fpm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    name: php-fpm + nginx
+
+    env:
+      SWISSEPH_TAG: v2.10.04
+      SWISSEPH_TEST_EPHE: ${{ github.workspace }}/build/ephe-fpm
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: 8.4
+          extensions: ffi, dom, curl, libxml, mbstring, zip, fileinfo
+          coverage: none
+
+      - name: Install dependencies
+        run: composer update --prefer-stable --prefer-dist --no-interaction -W
+
+      - name: Cache the 1800-2399 ephemeris files
+        id: ephe-cache
+        uses: actions/cache@v4
+        with:
+          path: build/ephe-fpm
+          key: swisseph-ephe-18-${{ env.SWISSEPH_TAG }}-${{ hashFiles('native/build.sh') }}
+
+      - name: Fetch the 1800-2399 ephemeris files
+        if: steps.ephe-cache.outputs.cache-hit != 'true'
+        run: |
+          git init --quiet /tmp/swe
+          git -C /tmp/swe sparse-checkout set --no-cone ephe/sepl_18.se1 ephe/semo_18.se1 ephe/seas_18.se1
+          git -C /tmp/swe fetch --quiet --depth 1 --filter=blob:none https://github.com/aloistr/swisseph.git "refs/tags/$SWISSEPH_TAG:refs/tags/$SWISSEPH_TAG"
+          git -C /tmp/swe -c advice.detachedHead=false checkout --quiet "refs/tags/$SWISSEPH_TAG^{commit}"
+          # The commit native/build.sh pins for the tag: a moved tag would silently change the data.
+          pinned="$(sed -n 's/^PINNED_COMMIT="\(.*\)"$/\1/p' native/build.sh)"
+          actual="$(git -C /tmp/swe rev-parse HEAD)"
+          if [ -z "$pinned" ] || [ "$actual" != "$pinned" ]; then echo "::error::tag $SWISSEPH_TAG is commit $actual, native/build.sh pins '$pinned'"; exit 1; fi
+          mkdir -p build/ephe-fpm
+          cp /tmp/swe/ephe/*.se1 build/ephe-fpm/
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # The image (php:8.4-fpm, nginx, libswe.so from native/build.sh) changes only with
+      # tests/fpm/Dockerfile, nginx.conf, start.sh or native/build.sh: its layers come from the cache.
+      - name: Build the php-fpm image
+        uses: docker/build-push-action@v6
+        with:
+          context: tests/fpm
+          build-contexts: native=native
+          tags: laravel-swisseph-fpm
+          load: true
+          cache-from: type=gha,scope=swisseph-fpm
+          cache-to: type=gha,mode=max,scope=swisseph-fpm
+
+      - name: Run the php-fpm scenarios
+        run: SWISSEPH_FPM_SKIP_BUILD=1 tests/fpm/run.sh

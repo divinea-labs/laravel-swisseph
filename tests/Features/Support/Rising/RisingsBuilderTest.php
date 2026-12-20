@@ -1,334 +1,240 @@
 <?php
 
+declare(strict_types=1);
+
 use Carbon\Carbon;
-use DivineaLabs\Swisseph\Data\SwissephCommand;
-use DivineaLabs\Swisseph\Enums\EphOptions;
+use DivineaLabs\Swisseph\Data\RiseSetEvent;
+use DivineaLabs\Swisseph\Data\RiseSetResult;
+use DivineaLabs\Swisseph\Enums\DiscMode;
+use DivineaLabs\Swisseph\Enums\EphemerisKind;
 use DivineaLabs\Swisseph\Enums\PlanetBody;
-use DivineaLabs\Swisseph\Support\Rising\RiseQuery;
+use DivineaLabs\Swisseph\Enums\RiseSetEventType;
+use DivineaLabs\Swisseph\Exceptions\InvalidLocationException;
+use DivineaLabs\Swisseph\Exceptions\LocationNotSetException;
+use DivineaLabs\Swisseph\Exceptions\RiseSetNotFoundException;
+use DivineaLabs\Swisseph\Exceptions\UnsupportedEventBodyException;
+use DivineaLabs\Swisseph\Facades\Swisseph;
+use DivineaLabs\Swisseph\Native\CalculationOptions;
+use DivineaLabs\Swisseph\Native\Library;
 use DivineaLabs\Swisseph\Support\Rising\RisingsBuilder;
+use DivineaLabs\Swisseph\Tests\Support\SwetestOracle;
+
+/*
+ * RisingsBuilder: the rises and settings of a body during one day (a UTC day, or a local day in
+ * a time zone), compared with swetest -rise run from the start of that day.
+ */
+
+beforeEach(function () {
+    requireNativeLibrary();
+    if (! is_file(nativeSwetestPath())) {
+        $this->markTestSkipped('swetest not found at '.nativeSwetestPath().' (run native/build.sh --with-swetest)');
+    }
+    config()->set('swisseph.library', nativeLibraryPath());
+    config()->set('swisseph.ephemeris_dir', nativeEpheDir());
+    app()->instance(Library::class, new Library);
+});
 
 afterEach(function () {
     Carbon::setTestNow();
 });
 
-// ---------------------------------------------------------------------------
-// Default — no setDateTime call
-// ---------------------------------------------------------------------------
+function risingsWarsaw(): RisingsBuilder
+{
+    return Swisseph::risings()->at('2026-12-19')->location(52.2297, 21.0122, 100.0);
+}
 
-it('defaults to today UTC start-of-day when setDateTime was never called', function () {
-    Carbon::setTestNow(Carbon::create(2026, 2, 14, 12, 0, 0, 'UTC'));
+/**
+ * The events swetest finds from $dayStart (UTC) whose date, in $timezone, is $date.
+ *
+ * @param  list<string>  $extra  swetest options (disc mode, norefrac, at…, emos)
+ * @return list<array{type: 'rise'|'set', at: Carbon}>
+ */
+function risingsOracleDay(PlanetBody $body, Carbon $dayStart, string $date, string $timezone, float $lat, float $lon, float $elev, array $extra = ['discbottom']): array
+{
+    $events = SwetestOracle::riseSetEvents([
+        SwetestOracle::bodyArgument($body), "geopos{$lon},{$lat},{$elev}",
+        'b'.SwetestOracle::dateArgument($dayStart), 'ut'.$dayStart->format('H:i:s'), 'n3', ...$extra,
+    ]);
 
-    $builder = new RisingsBuilder;
-    [, $query] = $builder->buildWithQuery();
+    return array_values(array_filter($events, fn (array $e) => $e['at']->copy()->setTimezone($timezone)->format('Y-m-d') === $date));
+}
 
-    expect($query->utcDate)->toBe('2026-02-14');
-    expect($query->isModeB())->toBeFalse();
-    expect($query->localDate)->toBeNull();
+/** @param list<array{type: 'rise'|'set', at: Carbon}> $expected */
+function expectRisingsLikeOracle(RiseSetResult $result, array $expected): void
+{
+    expect(array_map(fn (RiseSetEvent $e) => $e->type->value, $result->events))->toBe(array_column($expected, 'type'));
+    foreach ($expected as $i => $e) {
+        $gap = SwetestOracle::secondsBetween($result->events[$i]->utcAt, $e['at']);
+        expect($gap)->toBeLessThanOrEqual(0.1, "event {$i}");
+    }
+    expect($result->riseFound)->toBe(in_array('rise', array_column($expected, 'type'), true))
+        ->and($result->setFound)->toBe(in_array('set', array_column($expected, 'type'), true));
+}
+
+it('gives a fresh builder per call of the facade', function () {
+    expect(Swisseph::risings())->toBeInstanceOf(RisingsBuilder::class)->not->toBe(Swisseph::risings());
 });
 
-it('defaults to Sun when buildWithQuery is called without a body argument', function () {
-    Carbon::setTestNow(Carbon::create(2026, 2, 14, 0, 0, 0, 'UTC'));
+it('finds the rise and set of the Sun on a UTC day like swetest', function () {
+    $result = risingsWarsaw()->get();
 
-    $builder = new RisingsBuilder;
-    [$command, $query] = $builder->buildWithQuery();
-
-    expect($command->arguments)->toContain('p0');
-    expect($query->body)->toBe(PlanetBody::SUN);
+    expect($result->body)->toBe(PlanetBody::SUN)
+        ->and($result->utcDate)->toBe('2026-12-19')
+        ->and($result->localDate)->toBeNull()
+        ->and($result->timezone)->toBeNull()
+        ->and([$result->latitude, $result->longitude, $result->elevation])->toBe([52.2297, 21.0122, 100.0])
+        ->and($result->discMode)->toBe(DiscMode::BOTTOM)
+        ->and($result->rise()->localAt)->toBeNull()
+        ->and($result->rise()->utcDate)->toBe('2026-12-19')
+        ->and($result->dayLength()->totalHours)->toBeGreaterThan(7.0)->toBeLessThan(8.0);
+    expectRisingsLikeOracle($result, risingsOracleDay(PlanetBody::SUN, Carbon::parse('2026-12-19', 'UTC'), '2026-12-19', 'UTC', 52.2297, 21.0122, 100.0));
 });
 
-// ---------------------------------------------------------------------------
-// Body selection
-// ---------------------------------------------------------------------------
+it('finds every rise and set of the Moon on each day of a month like swetest', function () {
+    $missing = 0;
+    for ($day = Carbon::parse('2026-12-01', 'UTC'); $day->month === 12; $day->addDay()) {
+        $result = Swisseph::risings()->at($day)->location(52.2297, 21.0122, 100.0)->body(PlanetBody::MOON)->get();
+        $expected = risingsOracleDay(PlanetBody::MOON, $day, $day->format('Y-m-d'), 'UTC', 52.2297, 21.0122, 100.0);
 
-it('emits p0 for Sun', function () {
-    Carbon::setTestNow(Carbon::create(2026, 2, 14, 0, 0, 0, 'UTC'));
+        expectRisingsLikeOracle($result, $expected);
+        $missing += count($expected) < 2 ? 1 : 0;
+    }
 
-    [$command] = (new RisingsBuilder)->buildWithQuery(PlanetBody::SUN);
-
-    expect($command->arguments)->toContain('p0');
+    expect($missing)->toBeGreaterThan(0); // the Moon skips a rise or a set once a month
 });
 
-it('emits p6 for Saturn', function () {
-    Carbon::setTestNow(Carbon::create(2026, 2, 14, 0, 0, 0, 'UTC'));
+it('reads the day in a time zone and projects the events into it', function (string $date, string $timezone, PlanetBody $body, float $lat, float $lon, float $elev, DiscMode $disc) {
+    $result = Swisseph::risings()->at($date, $timezone)->location($lat, $lon, $elev)->discMode($disc)->body($body)->get();
+    $dayStart = Carbon::parse(substr($date, 0, 10), $timezone)->utc();
 
-    [$command] = (new RisingsBuilder)->buildWithQuery(PlanetBody::SATURN);
+    expect($result->timezone)->toBe($timezone)
+        ->and($result->localDate)->toBe(substr($date, 0, 10))
+        ->and($result->utcDate)->toBe($dayStart->format('Y-m-d'))
+        ->and($result->events)->not->toBeEmpty();
+    foreach ($result->events as $event) {
+        expect($event->localAt->getTimezone()->getName())->toBe($timezone)
+            ->and($event->localDate)->toBe(substr($date, 0, 10))
+            ->and($event->localAt->equalTo($event->utcAt))->toBeTrue();
+    }
+    expectRisingsLikeOracle($result, risingsOracleDay($body, $dayStart, substr($date, 0, 10), $timezone, $lat, $lon, $elev, [$disc->value]));
+})->with([
+    'New York' => ['2026-12-19', 'America/New_York', PlanetBody::SUN, 40.7484, -73.9857, 10.0, DiscMode::BOTTOM],
+    'Tokyo, time of day ignored' => ['2026-07-04 15:00', 'Asia/Tokyo', PlanetBody::MOON, 35.6895, 139.6917, 0.0, DiscMode::BOTTOM],
+    'Kolkata Hindu' => ['2026-03-01', 'Asia/Kolkata', PlanetBody::SUN, 22.5726, 88.3639, 0.0, DiscMode::HINDU],
+    'Warsaw, day of the DST change' => ['2026-03-29', 'Europe/Warsaw', PlanetBody::MOON, 52.2297, 21.0122, 100.0, DiscMode::CENTER],
+]);
 
-    expect($command->arguments)->toContain('p6');
+it('treats the UTC time zone and no time zone alike', function () {
+    $a = risingsWarsaw()->get();
+    $b = Swisseph::risings()->at('2026-12-19 18:30', 'UTC')->location(52.2297, 21.0122, 100.0)->get();
+
+    expect($b->toArray())->toEqual($a->toArray());
 });
 
-it('emits p1 for Moon', function () {
-    Carbon::setTestNow(Carbon::create(2026, 2, 14, 0, 0, 0, 'UTC'));
+it('reads a Carbon instance in its own time zone for the day', function () {
+    $result = Swisseph::risings()->at(Carbon::parse('2026-12-19 23:30', 'Europe/Warsaw'))->location(52.2297, 21.0122, 100.0)->get();
 
-    [$command] = (new RisingsBuilder)->buildWithQuery(PlanetBody::MOON);
-
-    expect($command->arguments)->toContain('p1');
+    // Mode A: the UTC day of the instant (22:30 UTC on the 19th)
+    expect($result->utcDate)->toBe('2026-12-19');
 });
 
-it('emits p15 for Chiron', function () {
-    Carbon::setTestNow(Carbon::create(2026, 2, 14, 0, 0, 0, 'UTC'));
+it('defaults to today (UTC) and to the Sun', function () {
+    Carbon::setTestNow(Carbon::parse('2026-02-14 12:00', 'UTC'));
 
-    [$command] = (new RisingsBuilder)->buildWithQuery(PlanetBody::CHIRON);
+    $builder = Swisseph::risings()->location(52.2297, 21.0122);
 
-    expect($command->arguments)->toContain('p15');
+    expect($builder->get()->utcDate)->toBe('2026-02-14')
+        ->and($builder->get()->body)->toBe(PlanetBody::SUN);
 });
 
-it('two sequential calls with different bodies do not bleed state', function () {
-    Carbon::setTestNow(Carbon::create(2026, 2, 14, 0, 0, 0, 'UTC'));
-
-    $builder = new RisingsBuilder;
-
-    [$cmd1, $q1] = $builder->buildWithQuery(PlanetBody::SUN);
-    [$cmd2, $q2] = $builder->buildWithQuery(PlanetBody::SATURN);
-
-    expect($cmd1->arguments)->toContain('p0');
-    expect($cmd2->arguments)->toContain('p6');
-    expect($q1->body)->toBe(PlanetBody::SUN);
-    expect($q2->body)->toBe(PlanetBody::SATURN);
+it('uses the body of body()', function () {
+    expect(risingsWarsaw()->body(PlanetBody::MARS)->get()->body)->toBe(PlanetBody::MARS)
+        ->and(risingsWarsaw()->body(PlanetBody::MARS)->body(PlanetBody::SATURN)->get()->body)->toBe(PlanetBody::SATURN);
 });
 
-// ---------------------------------------------------------------------------
-// Mode A / Mode B
-// ---------------------------------------------------------------------------
+it('reads a string with an explicit offset as an instant in the given time zone', function () {
+    // 23:30 at UTC+05:00 is 19:30 in Warsaw on 19 December, and 18:30 UTC
+    $local = Swisseph::risings()->at('2026-12-19T23:30:00+05:00', 'Europe/Warsaw')->location(52.2297, 21.0122)->get();
+    $utc = Swisseph::risings()->at('2026-12-20T01:30:00+05:00')->location(52.2297, 21.0122)->get();
 
-it('is Mode A when no timezone given', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14');
-
-    [, $query] = $builder->buildWithQuery();
-
-    expect($query->isModeB())->toBeFalse();
-    expect($query->timezone)->toBeNull();
-    expect($query->localDate)->toBeNull();
+    expect($local->localDate)->toBe('2026-12-19')
+        ->and($utc->utcDate)->toBe('2026-12-19');
 });
 
-it('is Mode A when UTC timezone given', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14', 'UTC');
+it('has no 0.x setter names any more', function (string $method) {
+    expect(method_exists(RisingsBuilder::class, $method))->toBeFalse();
+})->with(['setRiseBody', 'setDateTime', 'setDiscMode', 'getRiseSetEvents', 'getSunEvents', 'getRiseSetEventsForBodies']);
 
-    [, $query] = $builder->buildWithQuery();
+it('computes several bodies at once', function () {
+    $batch = risingsWarsaw()->getMany([PlanetBody::SUN, PlanetBody::MOON, PlanetBody::SATURN]);
 
-    expect($query->isModeB())->toBeFalse();
+    expect(array_keys($batch->results))->toBe([PlanetBody::SUN->value, PlanetBody::MOON->value, PlanetBody::SATURN->value])
+        ->and($batch->forBody(PlanetBody::MOON)->toArray())->toEqual(risingsWarsaw()->body(PlanetBody::MOON)->get()->toArray())
+        ->and($batch->forBody(PlanetBody::MARS))->toBeNull();
 });
 
-it('is Mode B for a non-UTC timezone', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14', 'Europe/Warsaw');
+it('finds no rise or set of the Sun at Tromsø in December and throws in strict mode', function () {
+    $tromso = fn () => Swisseph::risings()->at('2026-12-19')->location(69.6496, 18.9553);
 
-    [, $query] = $builder->buildWithQuery();
+    $result = $tromso()->get();
 
-    expect($query->isModeB())->toBeTrue();
-    expect($query->timezone)->toBe('Europe/Warsaw');
-    expect($query->localDate)->toBe('2026-02-14');
+    expect($result->riseFound)->toBeFalse()
+        ->and($result->setFound)->toBeFalse()
+        ->and($result->events)->toBe([])
+        ->and($result->dayLength())->toBeNull()
+        ->and(fn () => $tromso()->get(strict: true))->toThrow(RiseSetNotFoundException::class, 'No rise/set found for Sun on UTC date 2026-12-19.')
+        ->and(fn () => $tromso()->getMany([PlanetBody::MOON, PlanetBody::SUN], strict: true))->toThrow(RiseSetNotFoundException::class, 'Sun')
+        ->and(fn () => Swisseph::risings()->at('2026-12-19', 'Europe/Oslo')->location(69.6496, 18.9553)->get(strict: true))
+        ->toThrow(RiseSetNotFoundException::class, 'No rise/set found for Sun on 2026-12-19 in Europe/Oslo.');
 });
 
-it('Mode A: b token uses UTC date from input', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14');
+it('applies refraction, the atmosphere and the ephemeris like swetest', function (Closure $configure, array $swetest) {
+    $result = $configure(risingsWarsaw())->body(PlanetBody::MOON)->get();
 
-    [$command] = $builder->buildWithQuery();
+    expectRisingsLikeOracle($result, risingsOracleDay(PlanetBody::MOON, Carbon::parse('2026-12-19', 'UTC'), '2026-12-19', 'UTC', 52.2297, 21.0122, 100.0, $swetest));
+})->with([
+    'no refraction' => [fn (RisingsBuilder $b) => $b->withoutRefraction(), ['discbottom', 'norefrac']],
+    'atmosphere' => [fn (RisingsBuilder $b) => $b->atmosphere(980.5, -12.0), ['discbottom', 'at980.5,-12,40,0']],
+    'disc centre' => [fn (RisingsBuilder $b) => $b->discMode(DiscMode::CENTER), ['disccenter']],
+    'Moshier' => [fn (RisingsBuilder $b) => $b->options(new CalculationOptions(EphemerisKind::MOSHIER)), ['discbottom', 'emos']],
+]);
 
-    expect($command->arguments)->toContain('b14.02.2026');
+it('moves the times when refraction or the atmosphere changes', function () {
+    $rise = fn (RisingsBuilder $b) => $b->get()->rise()->utcAt;
+
+    expect($rise(risingsWarsaw()->withoutRefraction())->greaterThan($rise(risingsWarsaw())))->toBeTrue()
+        ->and($rise(risingsWarsaw()->atmosphere(1050.0, -30.0))->lessThan($rise(risingsWarsaw())))->toBeTrue();
 });
 
-it('Mode B: b token uses UTC date of local midnight (Warsaw UTC+1 → UTC prev day)', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14', 'Europe/Warsaw');
+it('needs a location', function () {
+    Swisseph::risings()->at('2026-12-19')->get();
+})->throws(LocationNotSetException::class, 'Rise and set times need a location');
 
-    [$command] = $builder->buildWithQuery();
+it('validates the location', function () {
+    Swisseph::risings()->location(21.0122, 252.2297);
+})->throws(InvalidLocationException::class, 'Longitude');
 
-    expect($command->arguments)->toContain('b13.02.2026');
+it('rejects an atmosphere the library cannot use', function (float $pressure, float $temperature) {
+    Swisseph::risings()->atmosphere($pressure, $temperature);
+})->with([
+    'negative pressure' => [-1.0, 15.0],
+    'pressure NaN' => [NAN, 15.0],
+    'below absolute zero' => [1013.25, -274.0],
+    'temperature INF' => [1013.25, INF],
+])->throws(InvalidArgumentException::class);
+
+it('rejects bodies that cannot rise for an observer on the Earth', function (PlanetBody $body) {
+    risingsWarsaw()->body($body)->get();
+})->with([PlanetBody::EARTH, PlanetBody::ECL_NUT, PlanetBody::NPLANETS])->throws(UnsupportedEventBodyException::class);
+
+it('lists the rise of a day before its set', function () {
+    $events = risingsWarsaw()->get()->events;
+
+    expect(array_map(fn (RiseSetEvent $e) => $e->type, $events))->toBe([RiseSetEventType::RISE, RiseSetEventType::SET]);
 });
 
-it('Mode B + anchorToLocalMidnight emits ut token', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14', 'Europe/Warsaw');
-    $builder->anchorToLocalMidnight();
+it('puts the latitude before the longitude in the result, as everywhere in 1.0', function () {
+    $keys = array_keys(risingsWarsaw()->get()->toArray());
 
-    [$command] = $builder->buildWithQuery();
-
-    expect($command->arguments)->toContain('ut23:00:00');
-});
-
-it('anchorToLocalMidnight is a no-op in Mode A', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14');
-    $builder->anchorToLocalMidnight();
-
-    [$command] = $builder->buildWithQuery();
-
-    $utTokens = array_filter($command->arguments, fn ($a) => str_starts_with($a, 'ut'));
-    expect($utTokens)->toBeEmpty();
-});
-
-it('time component is ignored — same output for 12:00 and 00:00 on same date (Mode A)', function () {
-    $b1 = (new RisingsBuilder)->setDateTime('2026-02-14 00:00', null);
-    $b2 = (new RisingsBuilder)->setDateTime('2026-02-14 12:00', null);
-
-    [$c1] = $b1->buildWithQuery();
-    [$c2] = $b2->buildWithQuery();
-
-    expect($c1->arguments)->toContain('b14.02.2026');
-    expect($c2->arguments)->toContain('b14.02.2026');
-});
-
-// ---------------------------------------------------------------------------
-// Eph options
-// ---------------------------------------------------------------------------
-
-it('withEphOptions adds token to args', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14');
-    $builder->withEphOptions(EphOptions::NO_ABERRATION);
-
-    [$command] = $builder->buildWithQuery();
-
-    expect($command->arguments)->toContain('noaberr');
-});
-
-it('de-duplicates eph options — calling same option twice emits once', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14');
-    $builder->withEphOptions(EphOptions::NO_ABERRATION);
-    $builder->withEphOptions(EphOptions::NO_ABERRATION);
-
-    [$command] = $builder->buildWithQuery();
-
-    expect(array_count_values($command->arguments)['noaberr'])->toBe(1);
-});
-
-// ---------------------------------------------------------------------------
-// Atmospheric / observer / optical models
-// ---------------------------------------------------------------------------
-
-it('setAtmosphericModel emits at token', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14');
-    $builder->setAtmosphericModel(1013.25, 15, 40, 0);
-
-    [$command] = $builder->buildWithQuery();
-
-    expect($command->arguments)->toContain('at1013.25,15,40,0');
-});
-
-it('no at token when setAtmosphericModel not called', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14');
-
-    [$command] = $builder->buildWithQuery();
-
-    $atTokens = array_filter($command->arguments, fn ($a) => str_starts_with($a, 'at'));
-    expect($atTokens)->toBeEmpty();
-});
-
-it('setObserverModel emits obs token', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14');
-    $builder->setObserverModel(50, 1.2);
-
-    [$command] = $builder->buildWithQuery();
-
-    expect($command->arguments)->toContain('obs50,1.2');
-});
-
-it('no obs token when setObserverModel not called', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14');
-
-    [$command] = $builder->buildWithQuery();
-
-    $tokens = array_filter($command->arguments, fn ($a) => str_starts_with($a, 'obs'));
-    expect($tokens)->toBeEmpty();
-});
-
-it('setOpticalModel emits opt token', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14');
-    $builder->setOpticalModel(50, 1.2, false, 1, 0, 0.5);
-
-    [$command] = $builder->buildWithQuery();
-
-    expect($command->arguments)->toContain('opt50,1.2,0,1,0,0.5');
-});
-
-it('no opt token when setOpticalModel not called', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14');
-
-    [$command] = $builder->buildWithQuery();
-
-    $tokens = array_filter($command->arguments, fn ($a) => str_starts_with($a, 'opt'));
-    expect($tokens)->toBeEmpty();
-});
-
-// ---------------------------------------------------------------------------
-// Backward search
-// ---------------------------------------------------------------------------
-
-it('searchBackward emits bwd token', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14');
-    $builder->searchBackward();
-
-    [$command] = $builder->buildWithQuery();
-
-    expect($command->arguments)->toContain('bwd');
-});
-
-it('no bwd token when searchBackward not called', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14');
-
-    [$command] = $builder->buildWithQuery();
-
-    expect($command->arguments)->not->toContain('bwd');
-});
-
-// ---------------------------------------------------------------------------
-// General token assertions
-// ---------------------------------------------------------------------------
-
-it('always emits rise token', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14');
-
-    [$command] = $builder->buildWithQuery();
-
-    expect($command->arguments)->toContain('rise');
-});
-
-it('default disc mode is discbottom', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14');
-
-    [$command] = $builder->buildWithQuery();
-
-    expect($command->arguments)->toContain('discbottom');
-});
-
-it('withoutRefraction emits norefrac token', function () {
-    $builder = new RisingsBuilder;
-    $builder->setDateTime('2026-02-14');
-    $builder->withoutRefraction();
-
-    [$command] = $builder->buildWithQuery();
-
-    expect($command->arguments)->toContain('norefrac');
-});
-
-it('buildWithQuery returns a two-element tuple of SwissephCommand and RiseQuery', function () {
-    Carbon::setTestNow(Carbon::create(2026, 2, 14, 0, 0, 0, 'UTC'));
-
-    $result = (new RisingsBuilder)->buildWithQuery(PlanetBody::SATURN);
-
-    expect($result)->toBeArray()->toHaveCount(2);
-    expect($result[0])->toBeInstanceOf(SwissephCommand::class);
-    expect($result[1])->toBeInstanceOf(RiseQuery::class);
-});
-
-it('RiseQuery body matches the argument passed to buildWithQuery', function () {
-    Carbon::setTestNow(Carbon::create(2026, 2, 14, 0, 0, 0, 'UTC'));
-
-    [, $query] = (new RisingsBuilder)->buildWithQuery(PlanetBody::SATURN);
-
-    expect($query->body)->toBe(PlanetBody::SATURN);
+    expect(array_search('latitude', $keys, true))->toBeLessThan(array_search('longitude', $keys, true));
 });

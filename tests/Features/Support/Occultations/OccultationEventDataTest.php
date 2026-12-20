@@ -10,7 +10,7 @@ use DivineaLabs\Swisseph\Enums\Centrality;
 use DivineaLabs\Swisseph\Enums\OccultationScope;
 use DivineaLabs\Swisseph\Enums\OccultationType;
 
-function globalEvent(): OccultationEventData
+function occultationEventGlobal(): OccultationEventData
 {
     $start = Carbon::parse('2033-08-18 12:06:05', 'UTC');
     $end = Carbon::parse('2033-08-18 13:36:53.3', 'UTC');
@@ -25,13 +25,13 @@ function globalEvent(): OccultationEventData
         magnitude: 1.0,
         coreShadowKm: -3476.300002,
         contacts: new OccultationContacts($start, $start, $end, $end),
-        location: new OccultationLocation(107.116667, 72.583333),
+        location: new OccultationLocation(latitude: 72.583333, longitude: 107.116667),
         duration: null,
     );
 }
 
 it('exposes scope and type accessors', function () {
-    $event = globalEvent();
+    $event = occultationEventGlobal();
 
     expect($event->isLocal())->toBeFalse();
     expect($event->isTotal())->toBeTrue();

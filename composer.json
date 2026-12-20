@@ -1,6 +1,6 @@
 {
     "name": "divinea-labs/laravel-swisseph",
-    "description": "A Laravel wrapper for the Swiss Ephemeris library, providing accurate astronomical and astrological calculations.",
+    "description": "A Laravel package for the Swiss Ephemeris C library (through PHP FFI): typed, full-precision positions, houses, events and crossings.",
     "keywords": [
         "divinealabs",
         "laravel",
@@ -17,10 +17,14 @@
     ],
     "require": {
         "php": "^8.3 || ^8.4",
+        "ext-ffi": "*",
+        "illuminate/console": "^12.0 || ^13.0",
         "illuminate/contracts": "^12.0 || ^13.0",
+        "illuminate/http": "^12.0 || ^13.0",
+        "illuminate/process": "^12.0 || ^13.0",
+        "laravel/prompts": "^0.3",
         "spatie/laravel-data": "^4.18",
-        "spatie/laravel-package-tools": "^1.16",
-        "phpdocumentor/reflection": "^6.1 || ^7.0"
+        "spatie/laravel-package-tools": "^1.16"
     },
     "require-dev": {
         "laravel/pint": "^1.14",
@@ -32,18 +36,17 @@
         "pestphp/pest-plugin-laravel": "^4.0",
         "phpstan/extension-installer": "^1.4",
         "phpstan/phpstan-deprecation-rules": "^2.0",
-        "phpstan/phpstan-phpunit": "^2.0"
+        "phpstan/phpstan-phpunit": "^2.0",
+        "symfony/process": "^7.2 || ^8.0"
     },
     "autoload": {
         "psr-4": {
-            "DivineaLabs\\Swisseph\\": "src/",
-            "DivineaLabs\\Swisseph\\Database\\Factories\\": "database/factories/"
+            "DivineaLabs\\Swisseph\\": "src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "DivineaLabs\\Swisseph\\Tests\\": "tests/",
-            "Workbench\\App\\": "workbench/app/"
+            "DivineaLabs\\Swisseph\\Tests\\": "tests/"
         }
     },
     "scripts": {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace DivineaLabs\Swisseph\Data;
 
 use Carbon\Carbon;
+use DivineaLabs\Swisseph\Enums\Centrality;
 use DivineaLabs\Swisseph\Enums\EclipseKind;
 use DivineaLabs\Swisseph\Enums\EclipseScope;
 use DivineaLabs\Swisseph\Enums\EclipseType;
@@ -25,6 +26,11 @@ class EclipseEventData extends Data
         public readonly ?EclipseLocation $location,
         public readonly ?float $coreShadowKm,
         public readonly ?float $duration,
+        /**
+         * Global solar eclipses only: CENTRAL when the axis of the Moon's shadow touches the Earth,
+         * NON_CENTRAL otherwise (always for partial eclipses); null for local and lunar eclipses.
+         */
+        public readonly ?Centrality $centrality = null,
     ) {}
 
     public function isSolar(): bool

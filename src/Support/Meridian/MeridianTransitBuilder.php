@@ -5,38 +5,34 @@ declare(strict_types=1);
 namespace DivineaLabs\Swisseph\Support\Meridian;
 
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
+use DivineaLabs\Swisseph\Data\Frame\GeoPosition;
 use DivineaLabs\Swisseph\Data\MeridianTransitCollection;
-use DivineaLabs\Swisseph\Data\SwissephCommand;
+use DivineaLabs\Swisseph\Data\MeridianTransitData;
 use DivineaLabs\Swisseph\Enums\PlanetBody;
-use DivineaLabs\Swisseph\Exceptions\MeridianGeoPositionNotSetException;
-use DivineaLabs\Swisseph\Support\Command\SwissephExecutor;
-use DivineaLabs\Swisseph\Support\Concerns\ResolvesSwissephEnvironment;
+use DivineaLabs\Swisseph\Exceptions\InvalidStepCountException;
+use DivineaLabs\Swisseph\Exceptions\LocationNotSetException;
+use DivineaLabs\Swisseph\Native\CalculationOptions;
+use DivineaLabs\Swisseph\Native\Events\RiseTransitService;
+use DivineaLabs\Swisseph\Support\Calendar;
 
-final class MeridianTransitBuilder
+/**
+ * Upper (culmination) and lower meridian transits of a body from an instant on, computed by the
+ * library through RiseTransitService: each upper transit with the lower transit after it.
+ */
+class MeridianTransitBuilder
 {
-    use ResolvesSwissephEnvironment;
-
     private PlanetBody $body = PlanetBody::SUN;
 
-    /** Geographic position is REQUIRED for -metr. Null until at() is called. */
-    private ?float $geoLon = null;
-
-    private ?float $geoLat = null;
-
-    private float $geoElev = 0.0;
+    private ?GeoPosition $location = null;
 
     private ?Carbon $from = null;
 
     private int $count = 1;
 
-    private bool $backward = false;
+    private ?CalculationOptions $options = null;
 
-    public function __construct(
-        private readonly ?SwissephExecutor $executor = null,
-        private readonly ?MeridianTransitParser $parser = null,
-    ) {
-        $this->bootSwissephEnvironment();
-    }
+    public function __construct(private readonly RiseTransitService $service) {}
 
     public function forBody(PlanetBody $body): self
     {
@@ -45,86 +41,69 @@ final class MeridianTransitBuilder
         return $this;
     }
 
-    public function at(float $lon, float $lat, float $elev = 0.0): self
+    /** The observer's place; elevation in metres above sea level. */
+    public function location(float $latitude, float $longitude, float $elevation = 0.0): self
     {
-        $this->geoLon = $lon;
-        $this->geoLat = $lat;
-        $this->geoElev = $elev;
+        $this->location = GeoPosition::validated($latitude, $longitude, $elevation);
 
         return $this;
     }
 
-    public function from(Carbon|string $date): self
+    /**
+     * The search start: the first upper transit after it. A string is read as UTC; a Carbon
+     * instance carries its own time zone. Default: now.
+     */
+    public function from(CarbonInterface|string $dateTime): self
     {
-        $this->from = $date instanceof Carbon
-            ? $date->copy()->utc()
-            : Carbon::parse($date, 'UTC');
+        $this->from = is_string($dateTime)
+            ? Carbon::parse($dateTime, 'UTC')
+            : Carbon::instance($dateTime)->utc();
 
         return $this;
     }
 
+    /** The number of transits (default 1). */
     public function count(int $count): self
     {
+        if ($count < 1) {
+            throw InvalidStepCountException::mustBePositive($count);
+        }
         $this->count = $count;
 
         return $this;
     }
 
-    public function backward(): self
+    /** The ephemeris to use (only its ephemeris applies); default: CalculationOptions::fromConfig(). */
+    public function options(CalculationOptions $options): self
     {
-        $this->backward = true;
+        $this->options = $options;
 
         return $this;
     }
 
-    public function build(): SwissephCommand
-    {
-        if ($this->geoLon === null || $this->geoLat === null) {
-            throw MeridianGeoPositionNotSetException::make();
-        }
-
-        $args = [
-            $this->epheDirArg(),
-            'metr',
-            'p'.$this->body->value,
-            'geopos'.$this->fmt($this->geoLon)
-                .','.$this->fmt($this->geoLat)
-                .','.$this->fmt($this->geoElev),
-        ];
-
-        if ($this->from !== null) {
-            $args[] = 'b'.$this->from->format('d.m.Y');
-        }
-
-        $args[] = 'n'.$this->count;
-
-        if ($this->backward) {
-            $args[] = 'bwd';
-        }
-
-        foreach ($this->ephOptionArgs() as $opt) {
-            $args[] = $opt;
-        }
-
-        return new SwissephCommand(
-            executable: $this->executable,
-            arguments: $args,
-        );
-    }
-
     public function get(): MeridianTransitCollection
     {
-        $command = $this->build();
+        if ($this->location === null) {
+            throw LocationNotSetException::for('Meridian transits');
+        }
 
-        $lines = ($this->executor ?? app(SwissephExecutor::class))
-            ->run($command, ['geo. long']);
+        $transits = $this->service->transits(
+            $this->body,
+            Calendar::julianDay($this->from ?? Carbon::now('UTC')),
+            $this->location,
+            $this->count,
+            $this->options ?? CalculationOptions::fromConfig(),
+        );
 
-        return ($this->parser ?? app(MeridianTransitParser::class))
-            ->parse($lines, $this->body);
-    }
+        return new MeridianTransitCollection(transits: array_map(function (array $t): MeridianTransitData {
+            $upper = Calendar::fromJulianDay($t['upper']);
 
-    public function getCliCommand(): string
-    {
-        return $this->build()->toCliString();
+            return new MeridianTransitData(
+                body: $this->body,
+                upperTransitAt: $upper,
+                lowerTransitAt: Calendar::fromJulianDay($t['lower']),
+                date: $upper->format('Y-m-d'),
+            );
+        }, $transits));
     }
 }

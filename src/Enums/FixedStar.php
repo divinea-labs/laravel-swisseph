@@ -6,7 +6,7 @@ namespace DivineaLabs\Swisseph\Enums;
  * Curated set of commonly-used fixed stars.
  *
  * The backing value is the Swiss Ephemeris catalog traditional name (the exact
- * string swetest expects after `-xf`). This is a convenience subset — any entry
+ * name the library looks up in sefstars.txt). This is a convenience subset — any entry
  * from `ephe/sefstars.txt` may still be passed to the selectors as a raw string.
  */
 enum FixedStar: string

@@ -2,68 +2,85 @@
 
 declare(strict_types=1);
 
+use DivineaLabs\Swisseph\Enums\HouseSystems;
+use DivineaLabs\Swisseph\Enums\ObserverPosition;
 use DivineaLabs\Swisseph\Enums\PlanetBody;
+use DivineaLabs\Swisseph\Enums\Section;
+use DivineaLabs\Swisseph\Enums\Sidereal;
+use DivineaLabs\Swisseph\Exceptions\EphemerisFallbackException;
 use DivineaLabs\Swisseph\Exceptions\OrbitalElementsBodyNotSetException;
-use DivineaLabs\Swisseph\Support\OrbitalElements\OrbitalElementsBuilder;
-use DivineaLabs\Swisseph\Support\OrbitalElements\OrbitalElementsParser;
+use DivineaLabs\Swisseph\Exceptions\UnsupportedEventBodyException;
+use DivineaLabs\Swisseph\Facades\Swisseph;
+use DivineaLabs\Swisseph\Native\Library;
+use DivineaLabs\Swisseph\Support\Calendar;
 
-it('builds an -orbel command for a body with a TT reference date (no -ut)', function () {
-    $cli = (new OrbitalElementsBuilder)
-        ->forBody(PlanetBody::MARS)
-        ->from('2026-01-01')
-        ->build()
-        ->toCliString();
-
-    expect($cli)->toContain('-orbel');
-    expect($cli)->toContain('-p4');        // Mars
-    expect($cli)->toContain('-b01.01.2026');
-    expect($cli)->not->toContain('-ut');   // -orbel uses TT, not UT
+beforeEach(function () {
+    requireNativeLibrary();
+    config()->set('swisseph.library', nativeLibraryPath());
+    config()->set('swisseph.ephemeris_dir', nativeEpheDir());
+    app()->instance(Library::class, new Library);
 });
 
-it('throws when no body is set', function () {
-    expect(fn () => (new OrbitalElementsBuilder)->from('2026-01-01')->build())
-        ->toThrow(OrbitalElementsBodyNotSetException::class);
+it('computes the osculating elements of Mars at an instant (UT)', function () {
+    $elements = Swisseph::orbitalElements()->forBody(PlanetBody::MARS)->from('2026-12-19 12:30:00')->get();
+
+    // swetest -orbel -p4 -b19.12.2026 -ut12:30:00
+    expect($elements->body)->toBe(PlanetBody::MARS)
+        ->and($elements->semiAxis)->toEqualWithDelta(1.523792, 5e-7)
+        ->and($elements->eccentricity)->toEqualWithDelta(0.093378, 5e-7)
+        ->and($elements->inclination)->toEqualWithDelta(1.847423, 5e-7)
+        ->and($elements->meanLongitude)->toEqualWithDelta(116.664676, 5e-7)
+        ->and($elements->timePericenterJd)->toEqualWithDelta(2461125.886224, 5e-7)
+        ->and($elements->synodicCycleDays)->toEqualWithDelta(779.851244, 5e-7);
 });
 
-it('parses every orbital element from the Mars -orbel block, skipping header lines', function () {
-    $lines = fixtureLines('swetest-orbel-mars.txt');
+it('gives the time of pericenter as a UT instant', function () {
+    $elements = Swisseph::orbitalElements()->forBody(PlanetBody::MARS)->from('2026-12-19 12:30:00')->get();
 
-    $elements = (new OrbitalElementsParser)->parse($lines, PlanetBody::MARS);
-
-    expect($elements->body)->toBe(PlanetBody::MARS);
-    expect($elements->semiAxis)->toBe(1.523694);
-    expect($elements->eccentricity)->toBe(0.093485);
-    expect($elements->inclination)->toBe(1.847499);
-    expect($elements->ascendingNode)->toBe(49.482984);
-    expect($elements->argPericenter)->toBe(286.623510);
-    expect($elements->pericenter)->toBe(336.106494);
-    expect($elements->meanLongitude)->toBe(291.928275);
-    expect($elements->meanAnomaly)->toBe(315.821781);
-    expect($elements->eccentricAnomaly)->toBe(311.830723);
-    expect($elements->trueAnomaly)->toBe(307.703699);
-    expect($elements->timePericenterJd)->toBe(2460438.822970);
-    expect($elements->timePericenterCivil)->toContain('8.05.2024');
-    expect($elements->timePericenterCivil)->toContain('07:45:04.6');
-    expect($elements->distPericenter)->toBe(1.381252);
-    expect($elements->distApocenter)->toBe(1.666136);
-    expect($elements->meanDailyMotion)->toBe(0.524032);
-    expect($elements->siderealPeriodYears)->toBe(1.880890);
-    expect($elements->tropicalPeriodYears)->toBe(1.880829);
-    expect($elements->synodicCycleDays)->toBe(779.936372);
+    // the Julian day is TT (26.03.2026, 09:16:09.8 TT); ΔT is about 69 s
+    $seconds = ($elements->timePericenterJd - Calendar::julianDay($elements->timePericenterAt)) * 86400;
+    expect($elements->timePericenterAt->format('Y-m-d H:i'))->toBe('2026-03-26 09:15')
+        ->and($seconds)->toBeGreaterThan(68.0)->toBeLessThan(70.0);
 });
 
-it('computes real orbital elements end-to-end (skips without the swetest binary)', function () {
-    $exe = (string) config('swisseph.executable', '');
-    if ($exe === '' || ! is_file($exe) || ! is_executable($exe)) {
-        $this->markTestSkipped('swetest binary not available in this environment.');
-    }
+it('computes the orbital elements of Chiron, not of the Moon', function () {
+    $elements = Swisseph::orbitalElements()->forBody(PlanetBody::CHIRON)->from('2024-01-01')->get();
 
-    $elements = (new OrbitalElementsBuilder)
-        ->forBody(PlanetBody::MARS)
-        ->from('2026-01-01')
+    expect($elements->body)->toBe(PlanetBody::CHIRON)
+        ->and($elements->semiAxis)->toBeGreaterThan(13.0)->toBeLessThan(14.5);
+});
+
+it('needs a body', function () {
+    Swisseph::orbitalElements()->from('2026-01-01')->get();
+})->throws(OrbitalElementsBodyNotSetException::class);
+
+it('rejects points without an orbit', function (PlanetBody $body) {
+    expect(fn () => Swisseph::orbitalElements()->forBody($body))->toThrow(UnsupportedEventBodyException::class);
+})->with([
+    PlanetBody::SUN, PlanetBody::ECL_NUT, PlanetBody::NPLANETS, PlanetBody::MEAN_NODE, PlanetBody::TRUE_NODE,
+    PlanetBody::MEAN_APOG, PlanetBody::OSCU_APOG, PlanetBody::INTP_APOG, PlanetBody::INTP_PERG,
+]);
+
+it('leaks no library state into orbital elements', function () {
+    $request = fn () => Swisseph::orbitalElements()->forBody(PlanetBody::MARS)->from('2026-12-19')->get()->toArray();
+    $alone = $request();
+
+    Swisseph::positions()->at('2026-12-19 12:00:00')
+        ->location(28.6139, 77.209, 216.0, 'Delhi')
+        ->sidereal(Sidereal::LAHIRI)
+        ->observer(ObserverPosition::TOPOCENTRIC)
+        ->houses(HouseSystems::WHOLE_SIGN)
+        ->with(Section::HORIZONTAL, Section::HOUSE_POSITION)
         ->get();
 
-    expect($elements->body)->toBe(PlanetBody::MARS);
-    expect($elements->semiAxis)->toBeGreaterThan(0.0);
-    expect($elements->eccentricity)->toBeGreaterThanOrEqual(0.0);
+    expect($request())->toEqual($alone);
 });
+
+it('throws on an ephemeris fallback when configured to', function () {
+    $empty = sys_get_temp_dir().'/swisseph-empty-'.getmypid();
+    @mkdir($empty);
+    config()->set('swisseph.ephemeris_dir', $empty);
+    config()->set('swisseph.on_ephemeris_fallback', 'throw');
+
+    Swisseph::orbitalElements()->forBody(PlanetBody::MARS)->from('2026-12-19')->get();
+})->throws(EphemerisFallbackException::class, 'sepl_18.se1');

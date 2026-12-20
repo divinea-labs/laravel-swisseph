@@ -5,13 +5,13 @@ namespace DivineaLabs\Swisseph\Enums;
 /**
  * Curated set of commonly-used named asteroids and trans-Neptunian objects.
  *
- * The backing value is the Minor Planet Center (MPC) number (the int swetest
- * expects after `-xs`). This is a convenience subset — any MPC number from
- * `ephe/seasnam.txt` may still be passed to selectAsteroid() as a raw int.
+ * The backing value is the Minor Planet Center (MPC) number (the library's
+ * body number is SE_AST_OFFSET + it). This is a convenience subset — any MPC number from
+ * `ephe/seasnam.txt` may still be passed to PositionsBuilder::asteroids() as a raw int.
  *
  * Ceres, Pallas, Juno, Vesta, Chiron and Pholus are intentionally absent: they
  * have reserved Swiss Ephemeris constants and live in PlanetBody, selected via
- * selectBodies() rather than selectAsteroid().
+ * PositionsBuilder::bodies() rather than asteroids().
  */
 enum Asteroid: int
 {

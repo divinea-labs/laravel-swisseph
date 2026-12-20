@@ -5,86 +5,62 @@ declare(strict_types=1);
 namespace DivineaLabs\Swisseph\Support\OrbitalElements;
 
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use DivineaLabs\Swisseph\Data\OrbitalElementsData;
-use DivineaLabs\Swisseph\Data\SwissephCommand;
 use DivineaLabs\Swisseph\Enums\PlanetBody;
 use DivineaLabs\Swisseph\Exceptions\OrbitalElementsBodyNotSetException;
-use DivineaLabs\Swisseph\Support\Command\SwissephExecutor;
-use DivineaLabs\Swisseph\Support\Concerns\ResolvesSwissephEnvironment;
+use DivineaLabs\Swisseph\Native\CalculationOptions;
+use DivineaLabs\Swisseph\Native\OrbitalElementsService;
+use DivineaLabs\Swisseph\Support\Calendar;
 
+/** Osculating orbital elements of a body at an instant, computed by the library through OrbitalElementsService. */
 final class OrbitalElementsBuilder
 {
-    use ResolvesSwissephEnvironment;
-
     private ?PlanetBody $body = null;
 
     private ?Carbon $from = null;
 
-    public function __construct(
-        private readonly ?SwissephExecutor $executor = null,
-        private readonly ?OrbitalElementsParser $parser = null,
-    ) {
-        $this->bootSwissephEnvironment();
-    }
+    private ?CalculationOptions $options = null;
 
+    public function __construct(private readonly OrbitalElementsService $service) {}
+
+    /** A planet, the Moon, the Earth (its barycentre with the Moon), an asteroid or a fictitious body. */
     public function forBody(PlanetBody $body): self
     {
+        OrbitalElementsService::assertSupported($body);
         $this->body = $body;
 
         return $this;
     }
 
-    public function from(Carbon|string $date): self
+    /** The instant of the elements: a string is read as UTC; a Carbon instance carries its own time zone. Default: now. */
+    public function from(CarbonInterface|string $dateTime): self
     {
-        $this->from = $date instanceof Carbon
-            ? $date->copy()->utc()
-            : Carbon::parse($date, 'UTC');
+        $this->from = is_string($dateTime)
+            ? Carbon::parse($dateTime, 'UTC')
+            : Carbon::instance($dateTime)->utc();
 
         return $this;
     }
 
-    public function build(): SwissephCommand
+    /** The ephemeris to use (only its ephemeris applies); default: CalculationOptions::fromConfig(). */
+    public function options(CalculationOptions $options): self
+    {
+        $this->options = $options;
+
+        return $this;
+    }
+
+    public function get(): OrbitalElementsData
     {
         if ($this->body === null) {
             throw OrbitalElementsBodyNotSetException::make();
         }
 
-        // -orbel computes relative to mean ecliptic J2000 and uses the TT reference
-        // date (no -ut: the date is interpreted as Terrestrial Time).
-        $args = [
-            $this->epheDirArg(),
-            'orbel',
-            'p'.$this->body->value,
-        ];
-
-        if ($this->from !== null) {
-            $args[] = 'b'.$this->from->format('d.m.Y');
-        }
-
-        foreach ($this->ephOptionArgs() as $opt) {
-            $args[] = $opt;
-        }
-
-        return new SwissephCommand(
-            executable: $this->executable,
-            arguments: $args,
+        return $this->service->elements(
+            $this->body,
+            Calendar::julianDay($this->from ?? Carbon::now('UTC')),
+            $this->options ?? CalculationOptions::fromConfig(),
         );
-    }
-
-    public function get(): OrbitalElementsData
-    {
-        /** @var PlanetBody $body */
-        $body = $this->body ?? throw OrbitalElementsBodyNotSetException::make();
-
-        $command = $this->build();
-
-        $lines = ($this->executor ?? app(SwissephExecutor::class))->run($command);
-
-        return ($this->parser ?? app(OrbitalElementsParser::class))->parse($lines, $body);
-    }
-
-    public function getCliCommand(): string
-    {
-        return $this->build()->toCliString();
     }
 }

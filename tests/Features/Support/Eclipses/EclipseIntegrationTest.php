@@ -3,18 +3,13 @@
 use DivineaLabs\Swisseph\Data\EclipseEventData;
 use DivineaLabs\Swisseph\Facades\Swisseph;
 
-function swetestBinaryAvailable(): bool
-{
-    $exe = (string) config('swisseph.executable', '');
-
-    return $exe !== '' && is_file($exe) && is_executable($exe);
-}
+beforeEach(function () {
+    requireNativeLibrary();
+    config()->set('swisseph.library', nativeLibraryPath());
+    config()->set('swisseph.ephemeris_dir', nativeEpheDir());
+});
 
 it('computes real solar global eclipses end-to-end', function () {
-    if (! swetestBinaryAvailable()) {
-        $this->markTestSkipped('swetest binary not available');
-    }
-
     $collection = Swisseph::eclipses()
         ->solar()
         ->global()
@@ -32,10 +27,6 @@ it('computes real solar global eclipses end-to-end', function () {
 });
 
 it('computes real lunar global eclipses end-to-end', function () {
-    if (! swetestBinaryAvailable()) {
-        $this->markTestSkipped('swetest binary not available');
-    }
-
     $collection = Swisseph::eclipses()
         ->lunar()
         ->global()

@@ -1,105 +1,94 @@
 <?php
 
+declare(strict_types=1);
+
+use Carbon\Carbon;
+use DivineaLabs\Swisseph\Enums\EclipseScope;
+use DivineaLabs\Swisseph\Enums\EphemerisKind;
 use DivineaLabs\Swisseph\Exceptions\EclipseKindNotSetException;
 use DivineaLabs\Swisseph\Exceptions\InvalidEclipseFilterException;
-use DivineaLabs\Swisseph\Support\Eclipses\EclipsesBuilder;
+use DivineaLabs\Swisseph\Exceptions\InvalidLocationException;
+use DivineaLabs\Swisseph\Exceptions\InvalidStepCountException;
+use DivineaLabs\Swisseph\Facades\Swisseph;
+use DivineaLabs\Swisseph\Native\CalculationOptions;
+use DivineaLabs\Swisseph\Native\Library;
 
 beforeEach(function () {
-    config()->set('swisseph.executable', '/bin/swetest');
-    config()->set('swisseph.ephemeris_dir', '/ephe');
-    config()->set('swisseph.eph_options', []);
+    requireNativeLibrary();
+    config()->set('swisseph.library', nativeLibraryPath());
+    config()->set('swisseph.ephemeris_dir', nativeEpheDir());
+    app()->instance(Library::class, new Library);
 });
 
-function eclipseArgs(EclipsesBuilder $b): array
-{
-    return $b->build()->arguments;
-}
+afterEach(fn () => Carbon::setTestNow());
 
-it('throws when kind is not set', function () {
-    (new EclipsesBuilder)->from('2026-01-01')->build();
+it('throws when the kind is not set', function () {
+    Swisseph::eclipses()->from('2026-01-01')->get();
 })->throws(EclipseKindNotSetException::class);
 
-it('builds solar global args with defaults (count 1)', function () {
-    $b = (new EclipsesBuilder)->solar()->from('2026-01-01');
+it('rejects filters that do not apply to the kind', function (Closure $build, string $filter) {
+    expect(fn () => $build()->get())->toThrow(InvalidEclipseFilterException::class, $filter);
+})->with([
+    'annular on lunar' => [fn () => Swisseph::eclipses()->lunar()->onlyAnnular(), 'onlyAnnular'],
+    'hybrid on lunar' => [fn () => Swisseph::eclipses()->lunar()->onlyHybrid(), 'onlyHybrid'],
+    'central on lunar' => [fn () => Swisseph::eclipses()->lunar()->onlyCentral(), 'onlyCentral'],
+    'noncentral on lunar' => [fn () => Swisseph::eclipses()->lunar()->onlyNonCentral(), 'onlyNonCentral'],
+    'penumbral on solar' => [fn () => Swisseph::eclipses()->solar()->onlyPenumbral(), 'onlyPenumbral'],
+]);
 
-    expect(eclipseArgs($b))->toBe([
-        'edir/ephe',
-        'solecl',
-        'b01.01.2026',
-        'n1',
-    ]);
+it('rejects local lunar eclipses', function () {
+    Swisseph::eclipses()->lunar()->local(52.2, 21.0)->from('2026-01-01')->get();
+})->throws(InvalidEclipseFilterException::class, 'Lunar eclipses do not support local(): the package computes global lunar eclipses only; use global().');
+
+it('rejects a local solar search whose filters exclude every local eclipse type', function (string ...$filters) {
+    $b = Swisseph::eclipses()->solar()->local(52.2, 21.0)->from('2026-01-01');
+    foreach ($filters as $f) {
+        $b->{$f}();
+    }
+    $b->get();
+})->with([
+    'central' => ['onlyCentral'],
+    'noncentral' => ['onlyNonCentral'],
+    'hybrid' => ['onlyHybrid'],
+    'hybrid and central' => ['onlyHybrid', 'onlyCentral'],
+])->throws(InvalidEclipseFilterException::class, 'none would ever match');
+
+it('accepts local solar filters that include a local eclipse type', function () {
+    $events = Swisseph::eclipses()->solar()->local(32.7767, -96.797)->from('2024-01-01')->onlyHybrid()->onlyTotal()->get();
+
+    expect($events->first()?->maxAt->format('Y-m-d'))->toBe('2024-04-08')
+        ->and($events->first()?->scope)->toBe(EclipseScope::LOCAL);
 });
 
-it('builds lunar global args with count and backward', function () {
-    $b = (new EclipsesBuilder)->lunar()->from('2026-01-01')->count(5)->backward();
+it('rejects a count below one', function () {
+    Swisseph::eclipses()->solar()->count(0);
+})->throws(InvalidStepCountException::class);
 
-    expect(eclipseArgs($b))->toBe([
-        'edir/ephe',
-        'lunecl',
-        'b01.01.2026',
-        'n5',
-        'bwd',
-    ]);
+it('validates the local place (latitude first)', function () {
+    Swisseph::eclipses()->solar()->local(121.0, 21.0);
+})->throws(InvalidLocationException::class);
+
+it('reads a date string as UTC and converts a Carbon instance to UTC', function () {
+    $fromString = Swisseph::eclipses()->lunar()->from('2025-03-14 06:00:00')->get()->first();
+    // 07:30 in Warsaw is 06:30 UT, before the maximum at 06:58:46 UT; 07:30 UT is after it
+    $fromCarbon = Swisseph::eclipses()->lunar()->from(Carbon::parse('2025-03-14 07:30:00', 'Europe/Warsaw'))->get()->first();
+    $later = Swisseph::eclipses()->lunar()->from('2025-03-14 07:30:00')->get()->first();
+
+    expect($fromString?->maxAt->format('Y-m-d'))->toBe('2025-03-14')
+        ->and($fromCarbon?->julianDay)->toBe($fromString?->julianDay)
+        ->and($later?->maxAt->format('Y-m-d'))->toBe('2025-09-07');
 });
 
-it('builds solar local args with geopos floats', function () {
-    $b = (new EclipsesBuilder)->solar()->local(21.0, 52.2, 100.0)->from('2026-08-01')->count(2);
+it('searches from now by default', function () {
+    Carbon::setTestNow(Carbon::parse('2024-01-01', 'UTC'));
 
-    expect(eclipseArgs($b))->toBe([
-        'edir/ephe',
-        'solecl',
-        'local',
-        'geopos21,52.2,100',
-        'b01.08.2026',
-        'n2',
-    ]);
+    expect(Swisseph::eclipses()->solar()->get()->first()?->maxAt->format('Y-m-d'))->toBe('2024-04-08');
 });
 
-it('defaults elevation to zero in local geopos', function () {
-    $b = (new EclipsesBuilder)->solar()->local(21.0, 52.2)->from('2026-08-01');
+it('uses the ephemeris of the options', function () {
+    $swiss = Swisseph::eclipses()->solar()->from('2024-01-01')->get()->first();
+    $moshier = Swisseph::eclipses()->solar()->from('2024-01-01')->options(new CalculationOptions(EphemerisKind::MOSHIER))->get()->first();
 
-    expect(eclipseArgs($b))->toContain('geopos21,52.2,0');
+    expect($moshier?->julianDay)->not->toBe($swiss?->julianDay)
+        ->and(abs($moshier->julianDay - $swiss->julianDay) * 86400)->toBeLessThan(5.0);
 });
-
-it('emits solar type filters', function () {
-    expect(eclipseArgs((new EclipsesBuilder)->solar()->from('2026-01-01')->onlyTotal()))->toContain('total');
-    expect(eclipseArgs((new EclipsesBuilder)->solar()->from('2026-01-01')->onlyPartial()))->toContain('partial');
-    expect(eclipseArgs((new EclipsesBuilder)->solar()->from('2026-01-01')->onlyAnnular()))->toContain('annular');
-    expect(eclipseArgs((new EclipsesBuilder)->solar()->from('2026-01-01')->onlyHybrid()))->toContain('anntot');
-    expect(eclipseArgs((new EclipsesBuilder)->solar()->global()->from('2026-01-01')->onlyCentral()))->toContain('central');
-    expect(eclipseArgs((new EclipsesBuilder)->solar()->global()->from('2026-01-01')->onlyNonCentral()))->toContain('noncentral');
-});
-
-it('emits lunar type filters', function () {
-    expect(eclipseArgs((new EclipsesBuilder)->lunar()->from('2026-01-01')->onlyTotal()))->toContain('total');
-    expect(eclipseArgs((new EclipsesBuilder)->lunar()->from('2026-01-01')->onlyPartial()))->toContain('partial');
-    expect(eclipseArgs((new EclipsesBuilder)->lunar()->from('2026-01-01')->onlyPenumbral()))->toContain('penumbral');
-});
-
-it('rejects annular on lunar', function () {
-    (new EclipsesBuilder)->lunar()->from('2026-01-01')->onlyAnnular()->build();
-})->throws(InvalidEclipseFilterException::class);
-
-it('rejects hybrid on lunar', function () {
-    (new EclipsesBuilder)->lunar()->from('2026-01-01')->onlyHybrid()->build();
-})->throws(InvalidEclipseFilterException::class);
-
-it('rejects central on lunar', function () {
-    (new EclipsesBuilder)->lunar()->from('2026-01-01')->onlyCentral()->build();
-})->throws(InvalidEclipseFilterException::class);
-
-it('rejects noncentral on lunar', function () {
-    (new EclipsesBuilder)->lunar()->from('2026-01-01')->onlyNonCentral()->build();
-})->throws(InvalidEclipseFilterException::class);
-
-it('rejects penumbral on solar', function () {
-    (new EclipsesBuilder)->solar()->from('2026-01-01')->onlyPenumbral()->build();
-})->throws(InvalidEclipseFilterException::class);
-
-it('keeps the configured executable', function () {
-    expect((new EclipsesBuilder)->solar()->from('2026-01-01')->build()->executable)->toBe('/bin/swetest');
-});
-
-it('throws InvalidEclipseFilterException when lunar and local are both set', function () {
-    (new EclipsesBuilder)->lunar()->local(21.0, 52.2)->from('2026-01-01')->build();
-})->throws(InvalidEclipseFilterException::class, 'Lunar eclipses do not support local() in SP1; use global().');

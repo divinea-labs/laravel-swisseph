@@ -2,37 +2,14 @@
 
 declare(strict_types=1);
 
-use DivineaLabs\Swisseph\Data\HouseData;
 use DivineaLabs\Swisseph\Enums\House;
-use DivineaLabs\Swisseph\Enums\HouseSystems;
-use DivineaLabs\Swisseph\Support\Positions\PositionsBuilder;
-use DivineaLabs\Swisseph\Support\Positions\PositionsParser;
-
-/** @return list<array{house: HouseData, properties: array}> */
-function kochHouseRows(): array
-{
-    $builder = new PositionsBuilder;
-    $builder->setLocation(17.038538, 51.107883, 'Wroclaw');
-    $builder->withHouses(HouseSystems::KOCH);
-
-    return (new PositionsParser)->parse(fixtureLines('swetest-koch.txt'), $builder)->houses;
-}
 
 it('numbers the twelve cusps and nothing else', function () {
-    $numbers = array_map(
-        fn (array $row): ?int => $row['house']->house()->cuspNumber(),
-        kochHouseRows(),
-    );
+    $numbers = array_map(fn (House $case): ?int => $case->cuspNumber(), House::cases());
 
     // Swiss Ephemeris numbers the points 13..20 in the same column as the cusps -
     // exactly why a consumer must not read the raw index as a house number.
     expect($numbers)->toBe([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, null, null, null, null, null, null, null, null]);
-});
-
-it('resolves every parsed row to the case whose name it carries', function () {
-    foreach (kochHouseRows() as $row) {
-        expect($row['house']->house()->getName())->toBe($row['house']->name);
-    }
 });
 
 it('gives every case a unique wire-safe slug', function () {

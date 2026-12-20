@@ -8,16 +8,18 @@ It is intended for:
 
 Conventions:
 - **Case** = PHP enum case name
-- **Value** = raw enum value used in CLI / parsing
-- **Label/Name** = human-readable label (if available)
-- **Property** = normalized property key used by the wrapper (if available)
+- **Value** = the backing value (the Swiss Ephemeris constant or code where there is one)
+- **Name** = human-readable label from `getName()` (where available)
+
+Removed in 1.0: `AstroProperties`, `ComputedValue`, `EphOptions`, `PlanetBodySelection` (see
+[UPGRADE.md](../UPGRADE.md)).
 
 ---
 
 ## Asteroid (int)
 
 Namespace: `DivineaLabs\Swisseph\Enums\Asteroid`  
-Purpose: Curated set of commonly-used named asteroids and TNOs. Value = MPC number (the int passed after `-xs`). Ceres/Pallas/Juno/Vesta/Chiron/Pholus are not here — they have Swiss Ephemeris constants and live in `PlanetBody`. Any other MPC number from `ephe/seasnam.txt` may be passed to `selectAsteroid()` as a raw int.
+Purpose: Curated set of commonly-used named asteroids and TNOs. Value = MPC number (the library's body number is `SE_AST_OFFSET` + it). Ceres/Pallas/Juno/Vesta/Chiron/Pholus are not here — they have Swiss Ephemeris constants and live in `PlanetBody`. Any other MPC number from `ephe/seasnam.txt` may be passed to `PositionsBuilder::asteroids()` as a raw int.
 
 | Case | Value (MPC) | Name (`getName()`) |
 |---|---:|---|
@@ -48,103 +50,10 @@ Purpose: Curated set of commonly-used named asteroids and TNOs. Value = MPC numb
 
 ---
 
-## AstroProperties (string)
-
-Namespace: `DivineaLabs\Swisseph\Enums\AstroProperties`  
-Purpose: Output formatting / property selection (swetest format tokens, `-f...`)
-
-Columns:
-- **Value** = swetest format token
-- **Label** = `getLabel()`
-- **Property** = `getPropertyName()`
-
-| Case | Value | Label | Property |
-|---|---:|---|---|
-| YEAR | `y` | Year | `year` |
-| YEAR_FRACTION | `Y` | Year with fraction (Y.xx) | `year_fraction` |
-| PLANET_INDEX | `p` | Planet index used by Swisseph | `planet_index` |
-| PLANET_NAME | `P` | Planet name | `planet_name` |
-| ABSOLUTE_JUL_DATE | `J` | Absolute Date in Julian format | `absolute_jul_date` |
-| DATE_FORMAT_DD_MM_YYYY | `T` | Date formatted as DD.MM.YYYY | `date_dd_mm_yyyy` |
-| DATE_FORMAT_YYMMDD | `t` | Date formatted as YYMMDD | `date_yymmdd` |
-| LONGITUDE_DEGREE | `L` | Longitude in degree ddd mm'ss | `longitude_degree` |
-| LONGITUDE_DECIMAL | `l` | Longitude decimal | `longitude_decimal` |
-| LONGITUDE_DD_SIGN | `Z` | Longitude ddsignmm'ss | `longitude_ddsignmmss` |
-| SPEED_LONGITUDE_DEGREE | `S` | Speed in longitude in degree ddd:mm:ss per day | `speed_longitude_degree` |
-| SPEED_ALL_VALUES_DEGREE_FMT | `SS` | Speed for all values specified in fmt | `speed_all_values_degree_fmt` |
-| SPEED_LONGITUDE_DECIMAL | `s` | Speed longitude decimal (degrees/day) | `speed_longitude_decimal` |
-| SPEED_ALL_VALUES_DECIMAL_FMT | `ss` | Speed for all values specified in fmt ? | `speed_all_values_fmt2` |
-| LATITUDE_DEGREE | `B` | Latitude degree | `latitude_degree` |
-| LATITUDE_DECIMAL | `b` | Latitude decimal | `latitude_decimal` |
-| DISTANCE_DECIMAL_AU | `R` | Distance decimal in AU | `distance_decimal_au` |
-| DISTANCE_DECIMAL_AU_MOON | `r` | Distance decimal in AU, Moon in seconds parallax | `distance_decimal_au_moon` |
-| DISTANCE_DECIMAL_LIGHT_YEARS | `W` | Distance decimal in light years | `distance_decimal_ly` |
-| DISTANCE_DECIMAL_KM | `w` | Distance decimal in km | `distance_decimal_km` |
-| RELATIVE_DISTANCE | `q` | Relative distance (1000=nearest, 0=furthest) | `relative_distance` |
-| RIGHT_ASCENSION_HH_MM_SS | `A` | Right ascension in hh:mm:ss | `right_ascension` |
-| RIGHT_ASCENSION_HOURS_DECIMAL | `a` | Right ascension hours decimal | `right_ascension_hours_decimal` |
-| MERIDIAN_DISTANCE | `m` | Meridian distance | `meridian_distance` |
-| ZENITH_DISTANCE | `z` | Zenith distance | `zenith_distance` |
-| DECLINATION_DEGREE | `D` | Declination degree | `declination_degree` |
-| DECLINATION_DECIMAL | `d` | Declination decimal | `declination_decimal` |
-| AZIMUTH_DEGREE | `I` | Azimuth degree | `azimuth_degree` |
-| AZIMUTH_DECIMAL | `i` | Azimuth decimal | `azimuth_decimal` |
-| ALTITUDE_DEGREE | `H` | Altitude degree | `altitude_degree` |
-| ALTITUDE_DECIMAL | `h` | Altitude decimal | `altitude_decimal` |
-| ALTITUDE_DEGREE_REFRACTION | `K` | Altitude (with refraction) degree | `altitude_refraction_degree` |
-| ALTITUDE_DECIMAL_REFRACTION | `k` | Altitude (with refraction) decimal | `altitude_no_refraction_decimal` |
-| HOUSE_POSITION_DEGREES | `G` | House position in degrees | `house_position_degrees` |
-| HOUSE_POSITION_DEGREES_DECIMAL | `g` | House position in degrees decimal | `house_position_degrees_decimal` |
-| HOUSE_NUMBER_DECIMAL | `j` | House number 1.0 - 12.99999 | `house_number_decimal` |
-| COORDINATES_ECLIPTICAL | `X` | x-, y-, and z-coordinates ecliptical | `coordinates_ecliptical` |
-| COORDINATES_EQUATORIAL | `x` | x-, y-, and z-coordinates equatorial | `coordinates_equatorial` |
-| UNIT_VECTOR_ECLIPTICAL | `U` | Unit vector ecliptical | `unit_vector_ecliptical` |
-| UNIT_VECTOR_EQUATORIAL | `u` | Unit vector equatorial | `unit_vector_equatorial` |
-| NODES_MEAN_LONGITUDE_DECIMAL | `n` | Nodes (mean): ascending/descending (Me - Ne); longitude decimal | `nodes_mean_longitude_decimal` |
-| NODES_OSCULATING_LONGITUDE_DECIMAL | `N` | Nodes (osculating): ascending/descending, longitude; decimal | `nodes__osculating_longitude_decimal` |
-| APSIDES_MEAN | `f` | Apsides (mean): perihelion, aphelion, second focal point; longitude dec. | `apsides_mean` |
-| APSIDES_OSC | `F` | Apsides (osc.): perihelion, aphelion, second focal point; longitude dec. | `apsides_osc` |
-| PHASE_ANGLE | `+` | Phase angle | `phase_angle` |
-| PHASE | `-` | Phase | `phase` |
-| ELONGATION | `*` | Elongation | `elongation` |
-| APPARENT_DIAMETER | `/` | Apparent diameter of disc | `apparent_diameter` |
-| MAGNITUDE | `=` | Magnitude | `magnitude` |
-
-Notes:
-- `SPEED_ALL_VALUES_DECIMAL_FMT (ss)` and some commented tokens are marked `TO-CHECK` in code.
-- There are a few naming inconsistencies preserved from code (e.g. `LONGITUDE_DEGREE`, `nodes__osculating_longitude_decimal`).
-
----
-
-## EphOptions (string)
-
-Namespace: `DivineaLabs\Swisseph\Enums\EphOptions`  
-Purpose: Ephemeris configuration flags and options (mapped to swetest params)
-
-### Type of ephemeris
-- SWISS_TYPE => `eswe`
-- JPL_TYPE => `ejpl`
-- MOSHIER => `emos`
-
-### Reference frame / precession
-- NO_PRECESSION => `j2000`
-- ICRS => `icrs`
-
-### Corrections
-- NO_ABERRATION => `noaberr`
-- NO_LIGHT_DEFLECTION => `nodefl`
-- NO_NUTATION => `nonut`
-- TRUE_POSITIONS => `true`
-
-### Path prefix
-- EPHEMERIS_PATH => `edir`
-
----
-
 ## FixedStar (string)
 
 Namespace: `DivineaLabs\Swisseph\Enums\FixedStar`  
-Purpose: Curated set of commonly-used fixed stars. Value = Swiss Ephemeris catalog name (the string passed after `-xf`). Any other star from `ephe/sefstars.txt` may still be passed to the selectors as a raw string.
+Purpose: Curated set of commonly-used fixed stars. Value = Swiss Ephemeris catalog name (the name the library looks up in `sefstars.txt`). Any other star from `ephe/sefstars.txt` may still be passed to the selectors as a raw string.
 
 | Case | Value | Name (`getName()`) | Mag |
 |---|---|---|---:|
@@ -201,8 +110,8 @@ Purpose: Curated set of commonly-used fixed stars. Value = Swiss Ephemeris catal
 - Asteroids: any MPC number from `ephe/seasnam.txt`.
 
 ```php
-Swisseph::positions()->selectFixedStar('Capella')->get();   // raw catalog name
-Swisseph::positions()->selectAsteroid(1862)->get();         // raw MPC number (Apollo)
+Swisseph::positions()->stars('Capella')->get();   // raw catalog name
+Swisseph::positions()->asteroids(1862)->get();    // raw MPC number (Apollo)
 ```
 
 ---
@@ -210,7 +119,9 @@ Swisseph::positions()->selectAsteroid(1862)->get();         // raw MPC number (A
 ## House (string)
 
 Namespace: `DivineaLabs\Swisseph\Enums\House`  
-Purpose: House points / angles / additional points returned by house computations
+Purpose: names of the twelve cusps and eight points of the Swiss Ephemeris house numbering (1–20), with
+`getName()`, `cuspNumber()` (1–12, null for a point), `slug()` and `House::fromName()`. 1.0 house results are
+`HouseCusps` (cusps by number, `Angles` by name); this enum names them.
 
 | Case | Value | Name (`getName()`) |
 |---|---:|---|
@@ -231,16 +142,17 @@ Purpose: House points / angles / additional points returned by house computation
 | ARMC | `15` | ARMC |
 | VERTEX | `16` | Vertex |
 | EQUAT_ASC | `17` | Equatorial Ascendant |
-| CO_ASC_KOCH | `18` | CO-Ascendant" (W. Koch) |
-| CO_ASC_MUNKASEY | `19` | CO-Ascendant" (M. Munkasey) |
-| POLAR_ASC_MUNKASEY | `20` | Polar Ascendant" (M. Munkasey) |
+| CO_ASC_KOCH | `18` | CO-Ascendant (W. Koch) |
+| CO_ASC_MUNKASEY | `19` | CO-Ascendant (M. Munkasey) |
+| POLAR_ASC_MUNKASEY | `20` | Polar Ascendant (M. Munkasey) |
 
 ---
 
 ## HouseSystems (string)
 
 Namespace: `DivineaLabs\Swisseph\Enums\HouseSystems`  
-Purpose: House system selection (typically passed as one-letter code)
+Purpose: house system for `houses()`, `Swisseph::housePosition()` and `SWISSEPH_HOUSESYSTEM` (the one-letter
+library code)
 
 | Case | Value |
 |---|---:|
@@ -278,21 +190,25 @@ Note:
 ## ObserverPosition (string)
 
 Namespace: `DivineaLabs\Swisseph\Enums\ObserverPosition`  
-Purpose: Observer reference position / output perspective
+Purpose: where positions are seen from (`PositionsBuilder::observer()`)
 
 | Case | Value |
 |---|---|
+| GEOCENTRIC | `geo` (default) |
 | HELIOCENTRIC | `hel` |
 | BARYCENTRIC | `bary` |
 | TOPOCENTRIC | `topo` |
-| PLANETOCENTRIC | `pc` |
+| PLANETOCENTRIC | `pc` (needs the centre body) |
+
+TOPOCENTRIC needs `location()`.
 
 ---
 
 ## PlanetBody (int)
 
 Namespace: `DivineaLabs\Swisseph\Enums\PlanetBody`  
-Purpose: Planet/body identifiers (Swiss Ephemeris indices)
+Purpose: Planet/body identifiers (Swiss Ephemeris body numbers), with `getName()`, `slug()` and
+`PlanetBody::fromName()`. The body key in `AstroTimeFrame::$bodies` is the lowercase case name (`mean_node`).
 
 | Case | Value | Name (`getName()`) |
 |---|---:|---|
@@ -342,7 +258,7 @@ Purpose: Planet/body identifiers (Swiss Ephemeris indices)
 
 ### Additional information (from `getAdditionalInformation()`)
 
-Only provided for the following bodies:
+Only provided for the following bodies (null for every other one):
 
 - HARRINGTON:
   This is another attempt to predict Planet X's orbit and position from perturbations in the orbits of Uranus and Neptune.
@@ -364,11 +280,6 @@ Only provided for the following bodies:
   according to L.H. Weston. Note that the speed of this “planet” does not agree with the Kepler laws. It is too fast by 10
   degrees per year.
 
-- SELENA:
-  This is a "hypothetical" planet inside the orbit of Mercury (not identical to the "Uranian" planet Vulkanus). Orbital elements
-  according to L.H. Weston. Note that the speed of this “planet” does not agree with the Kepler laws. It is too fast by 10
-  degrees per year.
-
 - WALDEMATH:
   This is another hypothetical second Moon of the Earth, postulated by a Dr. Waldemath in the Monthly Wheather Review
   1/1898. Its distance from the Earth is 2.67 times the distance of the Moon, its daily motion about 3 degrees. The orbital
@@ -381,75 +292,10 @@ Only provided for the following bodies:
 
 ---
 
-## PlanetBodySelection (string)
-
-Namespace: `DivineaLabs\Swisseph\Enums\PlanetBodySelection`  
-Purpose: Selection mask / group selection for bodies (typically `-p...` style selection)
-
-### Selection groups
-| Case | Value | Name (`getName()`) |
-|---|---:|---|
-| DEFAULT_FACTORS | `d` | Default planetary factors |
-| DEFAULT_FACTORS_ASTEROIDS | `p` | Default asteroid set |
-| FICTITIOUS_FACTORS | `h` | Fictitious / hypothetical bodies |
-| ALL_FACTORS | `a` | All available planetary factors |
-
-### Individual bodies
-| Case | Value | Name (`getName()`) |
-|---|---:|---|
-| SUN | `0` | Sun |
-| MOON | `1` | Moon |
-| MERCURY | `2` | Mercury |
-| VENUS | `3` | Venus |
-| MARS | `4` | Mars |
-| JUPITER | `5` | Jupiter |
-| SATURN | `6` | Saturn |
-| URANUS | `7` | Uranus |
-| NEPTUNE | `8` | Neptune |
-| PLUTO | `9` | Pluto |
-| MEAN_NODE | `m` | Mean Node |
-| TRUE_NODE | `t` | True Node |
-| MEAN_APOG | `A` | Mean Apogee (Lilith) |
-| OSCU_APOG | `B` | Osculating Apogee |
-| EARTH | `C` | Earth |
-| CHIRON | `D` | Chiron |
-| PHOLUS | `E` | Pholus |
-| CERES | `F` | Ceres |
-| PALLAS | `G` | Pallas |
-| JUNO | `H` | Juno |
-| VESTA | `I` | Vesta |
-| INTP_APOG | `c` | Interpolated Apogee |
-| INTP_PERG | `g` | Interpolated Perigee |
-| NPLANETS | `?` | Number of planets |
-| CUPIDO | `J` | Cupido |
-| HADES | `K` | Hades |
-| ZEUS | `L` | Zeus |
-| KRONOS | `M` | Kronos |
-| APOLLON | `N` | Apollon |
-| ADMETOS | `O` | Admetos |
-| VULKANUS | `P` | Vulkanus |
-| POSEIDON | `Q` | Poseidon |
-| ISIS | `R` | Isis |
-| NIBIRU | `S` | Nibiru |
-| HARRINGTON | `T` | Harrington |
-| NEPTUNE_LEVERRIER | `U` | Neptune (Leverrier) |
-| NEPTUNE_ADAMS | `V` | Neptune (Adams) |
-| PLUTO_LOWELL | `W` | Pluto (Lowell) |
-| PLUTO_PICKERING | `X` | Pluto (Pickering) |
-| VULCAN | `Y` | Vulcan |
-| SELENA | `Z` | Selena / White Moon |
-| WALDEMATH | `w` | Waldemath's Dark Moon |
-
-Notes (from code comments):
-- `x` sidereal time
-- `e` print a line of labels
-
----
-
 ## Sidereal (int)
 
 Namespace: `DivineaLabs\Swisseph\Enums\Sidereal`  
-Purpose: Sidereal ayanamsa selection (Swiss Ephemeris constants)
+Purpose: Sidereal ayanamsha (`SE_SIDM_*` constants) for `sidereal()` and crossings
 
 | Case | Value |
 |---|---:|
@@ -500,3 +346,120 @@ Purpose: Sidereal ayanamsa selection (Swiss Ephemeris constants)
 | LAHIRI_VP285 | 44 |
 | KRISHNAMURTI_VP291 | 45 |
 | LAHIRI_ICRC | 46 |
+
+---
+
+## Section (string)
+
+Namespace: `DivineaLabs\Swisseph\Enums\Section`
+Purpose: what `PositionsBuilder::with()` computes beyond the ecliptic position.
+
+| Case | Value | Fills `BodyPosition::` | Needs |
+|---|---|---|---|
+| ECLIPTIC | `ecliptic` | `$ecliptic` (always computed) | |
+| EQUATORIAL | `equatorial` | `$equatorial` | |
+| HORIZONTAL | `horizontal` | `$horizontal` | `location()` |
+| CARTESIAN | `cartesian` | `$cartesian` | |
+| HOUSE_POSITION | `house_position` | `$housePosition` | `location()`, `houses()`; geocentric or topocentric observer |
+| PHENOMENA | `phenomena` | `$phenomena` | not for fixed stars or a planetocentric observer |
+| NODES | `nodes` | `$nodes` (null for bodies without nodes) | not for a planetocentric observer |
+| GAUQUELIN | `gauquelin` | `$gauquelinSector` | `location()`; geocentric or topocentric observer |
+
+---
+
+## Relation (string)
+
+Namespace: `DivineaLabs\Swisseph\Enums\Relation`
+Purpose: `PositionsBuilder::relativeTo($body, $relation)`, applied to the ecliptic and equatorial sections.
+
+| Case | Value |
+|---|---|
+| DIFFERENCE | `difference` |
+| MIDPOINT | `midpoint` |
+
+---
+
+## NodesMethod (int)
+
+Namespace: `DivineaLabs\Swisseph\Enums\NodesMethod`
+Purpose: `PositionsBuilder::nodesMethod()` for `Section::NODES` (`SE_NODBIT_*`).
+
+| Case | Value | Meaning |
+|---|---:|---|
+| MEAN | 1 | Mean nodes and apsides (default) |
+| OSCULATING | 2 | Osculating |
+| OSCULATING_BARYCENTRIC | 4 | Osculating, relative to the solar system barycentre |
+
+---
+
+## GauquelinMethod (int)
+
+Namespace: `DivineaLabs\Swisseph\Enums\GauquelinMethod`
+Purpose: `PositionsBuilder::gauquelinMethod()` for `Section::GAUQUELIN` (`swe_gauquelin_sector` method).
+
+| Case | Value | Meaning |
+|---|---:|---|
+| WITH_LATITUDE | 0 | Geometric, with the body's ecliptic latitude (default) |
+| WITHOUT_LATITUDE | 1 | Geometric, latitude 0 |
+| RISE_SET_DISC_CENTER | 2 | From rise and set of the disc centre |
+| RISE_SET_DISC_CENTER_REFRACTED | 3 | Same, with refraction |
+| RISE_SET_UPPER_LIMB | 4 | From rise and set of the upper limb |
+| RISE_SET_UPPER_LIMB_REFRACTED | 5 | Same, with refraction |
+
+Methods 2–5 give a null sector for a circumpolar body. The refracted methods use the request's `atmosphere()`, else
+1013.25 hPa and 15 °C.
+
+---
+
+## EphemerisKind (string)
+
+Namespace: `DivineaLabs\Swisseph\Enums\EphemerisKind`
+Purpose: `CalculationOptions::$ephemeris`, `SWISSEPH_EPHEMERIS`, and `FrameContext::$ephemeris` (the ephemeris
+actually used).
+
+| Case | Value |
+|---|---|
+| SWISS | `swiss` |
+| JPL | `jpl` |
+| MOSHIER | `moshier` |
+
+---
+
+## BodyKind (string)
+
+Namespace: `DivineaLabs\Swisseph\Enums\BodyKind`
+Purpose: `BodyRef::$kind`.
+
+| Case | Value |
+|---|---|
+| PLANET | `planet` |
+| FIXED_STAR | `fixed_star` |
+| ASTEROID | `asteroid` |
+| MOON | `moon` (planetary moon) |
+| FICTITIOUS | `fictitious` |
+
+---
+
+## ZodiacSign (string)
+
+Namespace: `DivineaLabs\Swisseph\Enums\ZodiacSign`
+Purpose: `EclipticCoordinates::sign()`; `ZodiacSign::fromLongitude(float)`.
+
+Cases `ARIES` … `PISCES`, values the lowercase names (`aries` … `pisces`).
+
+---
+
+## Event enums
+
+| Enum | Cases (value) |
+|---|---|
+| `DiscMode` | BOTTOM (`discbottom`, default), CENTER (`disccenter`), HINDU (`hindu`) |
+| `RiseSetEventType` | RISE (`rise`), SET (`set`) |
+| `EclipseKind` | SOLAR (`solar`), LUNAR (`lunar`) |
+| `EclipseScope` | GLOBAL (`global`), LOCAL (`local`) |
+| `EclipseType` | TOTAL, ANNULAR, PARTIAL, HYBRID, PENUMBRAL (lowercase values) |
+| `Centrality` | CENTRAL (`central`), NON_CENTRAL (`non-central`) |
+| `OccultationScope` | GLOBAL (`global`), LOCAL (`local`) |
+| `OccultationType` | TOTAL, ANNULAR, PARTIAL, HYBRID (lowercase values) |
+| `OccultationVisibility` | DAYTIME (`daytime`: entirely by daylight), SUNSET (`sunset`: begins by daylight), SUNRISE (`sunrise`: ends by daylight) |
+| `HeliacalEventType` | HELIACAL_RISING, HELIACAL_SETTING, MORNING_LAST, EVENING_FIRST (lowercase values) |

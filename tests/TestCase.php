@@ -2,8 +2,8 @@
 
 namespace DivineaLabs\Swisseph\Tests;
 
+use DivineaLabs\Swisseph\Support\Ffi\LoggedFallbacks;
 use DivineaLabs\Swisseph\SwissephServiceProvider;
-use Illuminate\Database\Eloquent\Factories\Factory;
 use Orchestra\Testbench\TestCase as Orchestra;
 use Spatie\LaravelData\LaravelDataServiceProvider;
 
@@ -13,9 +13,7 @@ class TestCase extends Orchestra
     {
         parent::setUp();
 
-        Factory::guessFactoryNamesUsing(
-            fn (string $modelName) => 'DivineaLabs\\Swisseph\\Database\\Factories\\'.class_basename($modelName).'Factory'
-        );
+        LoggedFallbacks::flush();
     }
 
     protected function getPackageProviders($app)
@@ -30,14 +28,18 @@ class TestCase extends Orchestra
     {
         config()->set('database.default', 'testing');
 
+        // The ephemeris files of native/build.sh, when present.
+        if (is_dir(nativeEpheDir())) {
+            config()->set('swisseph.ephemeris_dir', nativeEpheDir());
+        }
+
+        // A missing .se1 file must fail loudly with the library's "file not found" message,
+        // not as a silent Moshier value a few arcseconds off. Tests of the log/ignore policies
+        // and of the shipped default set the policy themselves.
+        config()->set('swisseph.on_ephemeris_fallback', 'throw');
+
         $app['config']->set('data', array_merge([
             'validation_strategy' => 'only_requests',
         ], $app['config']->get('data', [])));
-
-        /*
-         foreach (\Illuminate\Support\Facades\File::allFiles(__DIR__ . '/../database/migrations') as $migration) {
-            (include $migration->getRealPath())->up();
-         }
-         */
     }
 }

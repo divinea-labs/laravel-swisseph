@@ -6,7 +6,6 @@ parameters:
     paths:
         - src
         - config
-        - database
     tmpDir: build/phpstan
     checkOctaneCompatibility: true
     checkModelProperties: true
@@ -18,3 +17,13 @@ parameters:
         - config
     bootstrapFiles:
         - tests/helpers.php
+    ignoreErrors:
+        # Swiss Ephemeris C functions are resolved by FFI at runtime from src/Native/sweph.h.
+        -
+            message: '#^Call to an undefined method FFI::swe_\w+\(\)\.$#'
+            identifier: method.notFound
+            path: src/Native/*
+        -
+            message: '#^Access to an undefined property FFI\\CData::\$cdata\.$#'
+            identifier: property.notFound
+            path: src/Native/*

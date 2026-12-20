@@ -8,16 +8,14 @@ use InvalidArgumentException;
 
 final class InvalidPlanetBodySelectionException extends InvalidArgumentException
 {
-    public static function notEnum(mixed $value): self
+    public static function emptyStarName(): self
     {
-        return new self(sprintf(
-            'Expected PlanetBodySelection enum, got %s.',
-            is_object($value) ? $value::class : gettype($value),
-        ));
+        return new self('A fixed star needs a catalog name.');
     }
 
-    public static function invalidValue(string $value): self
+    /** @param string $kind "asteroid" or "planetary moon" */
+    public static function nonPositiveNumber(string $kind, int $number): self
     {
-        return new self(sprintf('Invalid PlanetBodySelection value "%s".', $value));
+        return new self(sprintf('%s number must be positive, got %d.', ucfirst($kind), $number));
     }
 }

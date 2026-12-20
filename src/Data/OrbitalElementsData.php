@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace DivineaLabs\Swisseph\Data;
 
+use Carbon\Carbon;
 use DivineaLabs\Swisseph\Enums\PlanetBody;
 use Spatie\LaravelData\Data;
 
 /**
- * Osculating orbital elements relative to the mean ecliptic J2000, as produced
- * by swetest's -orbel mode. All values vary with the calculation date.
+ * Osculating orbital elements relative to the mean ecliptic J2000, as swe_get_orbital_elements()
+ * returns them (degrees, AU, days, years). All values vary with the calculation date.
  */
 class OrbitalElementsData extends Data
 {
@@ -27,8 +28,8 @@ class OrbitalElementsData extends Data
         public readonly float $trueAnomaly,
         /** Julian day (TT) of pericenter passage. */
         public readonly float $timePericenterJd,
-        /** Civil date string of pericenter passage as printed by swetest. */
-        public readonly string $timePericenterCivil,
+        /** Pericenter passage (UT). */
+        public readonly Carbon $timePericenterAt,
         public readonly float $distPericenter,
         public readonly float $distApocenter,
         public readonly float $meanDailyMotion,

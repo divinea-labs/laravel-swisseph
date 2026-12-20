@@ -5,104 +5,134 @@ declare(strict_types=1);
 namespace DivineaLabs\Swisseph\Support\Heliacal;
 
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
+use DivineaLabs\Swisseph\Data\Frame\GeoPosition;
 use DivineaLabs\Swisseph\Data\HeliacalCollection;
-use DivineaLabs\Swisseph\Data\SwissephCommand;
 use DivineaLabs\Swisseph\Enums\FixedStar;
 use DivineaLabs\Swisseph\Enums\PlanetBody;
-use DivineaLabs\Swisseph\Exceptions\HeliacalGeoPositionNotSetException;
-use DivineaLabs\Swisseph\Support\Command\SwissephExecutor;
-use DivineaLabs\Swisseph\Support\Concerns\ResolvesSwissephEnvironment;
+use DivineaLabs\Swisseph\Exceptions\HeliacalTargetNotSetException;
+use DivineaLabs\Swisseph\Exceptions\InvalidStepCountException;
+use DivineaLabs\Swisseph\Exceptions\LocationNotSetException;
+use DivineaLabs\Swisseph\Native\CalculationOptions;
+use DivineaLabs\Swisseph\Native\Events\HeliacalService;
+use DivineaLabs\Swisseph\Support\Calendar;
+use InvalidArgumentException;
 
+/**
+ * Heliacal events (first and last visibility near the Sun) of the Moon, a planet from Mercury to
+ * Neptune or a fixed star, seen from a place, computed by the library through HeliacalService:
+ * count() visibility cycles from an instant on.
+ */
 final class HeliacalBuilder
 {
-    use ResolvesSwissephEnvironment;
+    private PlanetBody|string|null $target = null;
 
-    /** Star target — emitted as `-pf -xf<name>`. Mutually exclusive with $body. */
-    private ?string $star = null;
-
-    /** Planet target — emitted as `-p<value>`. Mutually exclusive with $star. */
-    private ?PlanetBody $body = null;
-
-    /** Geographic position is REQUIRED for -hev. Null until at() is called. */
-    private ?float $geoLon = null;
-
-    private ?float $geoLat = null;
-
-    private float $geoElev = 0.0;
+    private ?GeoPosition $location = null;
 
     private ?Carbon $from = null;
 
     private int $count = 1;
 
-    private ?string $atmosphericModel = null;
+    /** @var array{0: float, 1: float, 2: float, 3: float} pressure, temperature, humidity, visual range (swetest's defaults) */
+    private array $atmosphere = [1013.25, 15.0, 40.0, 0.0];
 
-    private ?string $observerModel = null;
+    /** @var array{0: float, 1: float, 2: float, 3: float, 4: float, 5: float} age, Snellen ratio, binocular, magnification, aperture, transmission (0: the library's defaults) */
+    private array $observer = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
 
-    private ?string $opticalModel = null;
+    private ?CalculationOptions $options = null;
 
-    public function __construct(
-        private readonly ?SwissephExecutor $executor = null,
-        private readonly ?HeliacalParser $parser = null,
-    ) {
-        $this->bootSwissephEnvironment();
-    }
+    public function __construct(private readonly HeliacalService $service) {}
 
+    /** The Moon or a planet from Mercury to Neptune. */
     public function forBody(PlanetBody $body): self
     {
-        $this->body = $body;
-        $this->star = null;
+        HeliacalService::assertSupported($body);
+        $this->target = $body;
 
         return $this;
     }
 
+    /** A fixed star by name (as in sefstars.txt). */
     public function forStar(FixedStar|string $name): self
     {
-        $this->star = $name instanceof FixedStar ? $name->value : $name;
-        $this->body = null;
+        $name = trim($name instanceof FixedStar ? $name->value : $name);
+        if ($name === '') {
+            throw new InvalidArgumentException('A fixed star name must not be empty.');
+        }
+        $this->target = $name;
 
         return $this;
     }
 
-    public function at(float $lon, float $lat, float $elev = 0.0): self
+    /** The observer's place; elevation in metres above sea level. */
+    public function location(float $latitude, float $longitude, float $elevation = 0.0): self
     {
-        $this->geoLon = $lon;
-        $this->geoLat = $lat;
-        $this->geoElev = $elev;
+        $this->location = GeoPosition::validated($latitude, $longitude, $elevation);
 
         return $this;
     }
 
-    public function from(Carbon|string $date): self
+    /**
+     * The search start: the first event after it. A string is read as UTC; a Carbon instance
+     * carries its own time zone. Default: now.
+     */
+    public function from(CarbonInterface|string $dateTime): self
     {
-        $this->from = $date instanceof Carbon
-            ? $date->copy()->utc()
-            : Carbon::parse($date, 'UTC');
+        $this->from = is_string($dateTime)
+            ? Carbon::parse($dateTime, 'UTC')
+            : Carbon::instance($dateTime)->utc();
 
         return $this;
     }
 
+    /** The number of visibility cycles (default 1); see HeliacalService for the events of a cycle. */
     public function count(int $count): self
     {
+        if ($count < 1) {
+            throw InvalidStepCountException::mustBePositive($count);
+        }
         $this->count = $count;
 
         return $this;
     }
 
-    public function withAtmosphere(float $pressure, float $temp, float $humidity, float $visibility): self
+    /**
+     * Pressure (hPa; 0 estimates it from the elevation), temperature (°C), relative humidity (%)
+     * and visual range (km; 0 derives the extinction from the other values).
+     * Default: 1013.25 hPa, 15 °C, 40 %, 0.
+     */
+    public function atmosphere(float $pressureHpa, float $temperatureC, float $humidityPercent = 40.0, float $visualRangeKm = 0.0): self
     {
-        $this->atmosphericModel = 'at'.$this->fmt($pressure).','.$this->fmt($temp)
-            .','.$this->fmt($humidity).','.$this->fmt($visibility);
+        if (! is_finite($pressureHpa) || $pressureHpa < 0.0) {
+            throw new InvalidArgumentException("Atmospheric pressure must be a finite number of hPa >= 0, got {$pressureHpa}.");
+        }
+        if (! is_finite($temperatureC) || $temperatureC < -273.15) {
+            throw new InvalidArgumentException("Temperature must be a finite number of °C >= -273.15, got {$temperatureC}.");
+        }
+        if (! is_finite($humidityPercent) || $humidityPercent < 0.0 || $humidityPercent > 100.0) {
+            throw new InvalidArgumentException("Relative humidity must be a finite percentage from 0 to 100, got {$humidityPercent}.");
+        }
+        if (! is_finite($visualRangeKm) || $visualRangeKm < 0.0) {
+            throw new InvalidArgumentException("The visual range must be a finite number of km >= 0, got {$visualRangeKm}.");
+        }
+        $this->atmosphere = [$pressureHpa, $temperatureC, $humidityPercent, $visualRangeKm];
 
         return $this;
     }
 
+    /** The observer's age (years) and Snellen ratio (visual acuity; 0: the library's defaults). */
     public function withObserver(float $age, float $sn): self
     {
-        $this->observerModel = 'obs'.$this->fmt($age).','.$this->fmt($sn);
+        $this->observer[0] = $age;
+        $this->observer[1] = $sn;
 
         return $this;
     }
 
+    /**
+     * Observer and optical instrument: age, Snellen ratio, binocular or monocular, magnification
+     * (0: naked eye), aperture (mm) and transmission.
+     */
     public function withOptics(
         float $age,
         float $sn,
@@ -111,77 +141,36 @@ final class HeliacalBuilder
         float $diameter,
         float $transmission
     ): self {
-        $this->opticalModel = 'opt'
-            .$this->fmt($age).','
-            .$this->fmt($sn).','
-            .($binocular ? '1' : '0').','
-            .$this->fmt($magnification).','
-            .$this->fmt($diameter).','
-            .$this->fmt($transmission);
+        $this->observer = [$age, $sn, $binocular ? 1.0 : 0.0, $magnification, $diameter, $transmission];
 
         return $this;
     }
 
-    public function build(): SwissephCommand
+    /** The ephemeris to use (only its ephemeris applies); default: CalculationOptions::fromConfig(). */
+    public function options(CalculationOptions $options): self
     {
-        if ($this->geoLon === null || $this->geoLat === null) {
-            throw HeliacalGeoPositionNotSetException::make();
-        }
+        $this->options = $options;
 
-        $args = [
-            $this->epheDirArg(),
-            'hev',
-        ];
-
-        if ($this->star !== null) {
-            $args[] = 'pf';
-            $args[] = 'xf'.$this->star;
-        } elseif ($this->body !== null) {
-            $args[] = 'p'.$this->body->value;
-        }
-
-        $args[] = 'geopos'.$this->fmt($this->geoLon)
-            .','.$this->fmt($this->geoLat)
-            .','.$this->fmt($this->geoElev);
-
-        if ($this->from !== null) {
-            $args[] = 'b'.$this->from->format('d.m.Y');
-        }
-
-        $args[] = 'n'.$this->count;
-
-        if ($this->atmosphericModel !== null) {
-            $args[] = $this->atmosphericModel;
-        }
-        if ($this->observerModel !== null) {
-            $args[] = $this->observerModel;
-        }
-        if ($this->opticalModel !== null) {
-            $args[] = $this->opticalModel;
-        }
-
-        foreach ($this->ephOptionArgs() as $opt) {
-            $args[] = $opt;
-        }
-
-        return new SwissephCommand(
-            executable: $this->executable,
-            arguments: $args,
-        );
+        return $this;
     }
 
     public function get(): HeliacalCollection
     {
-        $command = $this->build();
+        if ($this->location === null) {
+            throw LocationNotSetException::for('Heliacal events');
+        }
+        if ($this->target === null) {
+            throw HeliacalTargetNotSetException::make();
+        }
 
-        $lines = ($this->executor ?? app(SwissephExecutor::class))
-            ->run($command, ['geo. long']);
-
-        return ($this->parser ?? app(HeliacalParser::class))->parse($lines);
-    }
-
-    public function getCliCommand(): string
-    {
-        return $this->build()->toCliString();
+        return new HeliacalCollection(events: $this->service->events(
+            $this->target,
+            Calendar::julianDay($this->from ?? Carbon::now('UTC')),
+            $this->location,
+            $this->count,
+            $this->atmosphere,
+            $this->observer,
+            $this->options ?? CalculationOptions::fromConfig(),
+        ));
     }
 }

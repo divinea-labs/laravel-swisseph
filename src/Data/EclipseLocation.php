@@ -9,7 +9,7 @@ use Spatie\LaravelData\Data;
 class EclipseLocation extends Data
 {
     public function __construct(
-        public readonly float $longitude,
         public readonly float $latitude,
+        public readonly float $longitude,
     ) {}
 }

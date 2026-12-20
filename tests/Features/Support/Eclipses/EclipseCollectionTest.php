@@ -10,7 +10,7 @@ use DivineaLabs\Swisseph\Enums\EclipseKind;
 use DivineaLabs\Swisseph\Enums\EclipseScope;
 use DivineaLabs\Swisseph\Enums\EclipseType;
 
-function makeEvent(EclipseKind $kind): EclipseEventData
+function eclipseCollectionEvent(EclipseKind $kind): EclipseEventData
 {
     return new EclipseEventData(
         kind: $kind,
@@ -29,8 +29,8 @@ function makeEvent(EclipseKind $kind): EclipseEventData
 }
 
 it('returns all events and the first', function () {
-    $solar = makeEvent(EclipseKind::SOLAR);
-    $lunar = makeEvent(EclipseKind::LUNAR);
+    $solar = eclipseCollectionEvent(EclipseKind::SOLAR);
+    $lunar = eclipseCollectionEvent(EclipseKind::LUNAR);
     $c = new EclipseCollection([$solar, $lunar]);
 
     expect($c->all())->toBe([$solar, $lunar]);
@@ -38,8 +38,8 @@ it('returns all events and the first', function () {
 });
 
 it('filters by kind', function () {
-    $solar = makeEvent(EclipseKind::SOLAR);
-    $lunar = makeEvent(EclipseKind::LUNAR);
+    $solar = eclipseCollectionEvent(EclipseKind::SOLAR);
+    $lunar = eclipseCollectionEvent(EclipseKind::LUNAR);
     $c = new EclipseCollection([$solar, $lunar]);
 
     expect($c->solarOnly())->toBe([$solar]);

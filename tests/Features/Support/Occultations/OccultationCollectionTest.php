@@ -10,7 +10,7 @@ use DivineaLabs\Swisseph\Enums\Centrality;
 use DivineaLabs\Swisseph\Enums\OccultationScope;
 use DivineaLabs\Swisseph\Enums\OccultationType;
 
-function sampleEvent(): OccultationEventData
+function occultationCollectionEvent(): OccultationEventData
 {
     return new OccultationEventData(
         type: OccultationType::TOTAL,
@@ -28,8 +28,8 @@ function sampleEvent(): OccultationEventData
 }
 
 it('exposes all() and first()', function () {
-    $a = sampleEvent();
-    $b = sampleEvent();
+    $a = occultationCollectionEvent();
+    $b = occultationCollectionEvent();
 
     $collection = new OccultationCollection([$a, $b]);
 

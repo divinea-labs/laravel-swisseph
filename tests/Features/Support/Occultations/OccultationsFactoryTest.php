@@ -15,6 +15,6 @@ it('returns an isolated builder on each occultations() call', function () {
     $b = Swisseph::occultations();
 
     // $b has no target set → build() must throw.
-    expect(fn () => $b->build())
+    expect(fn () => $b->get())
         ->toThrow(OccultationTargetNotSetException::class);
 });

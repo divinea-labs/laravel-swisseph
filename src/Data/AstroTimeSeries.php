@@ -4,31 +4,39 @@ declare(strict_types=1);
 
 namespace DivineaLabs\Swisseph\Data;
 
-use Spatie\LaravelData\Data;
+use ArrayIterator;
+use Carbon\CarbonInterface;
+use Countable;
+use IteratorAggregate;
+use Traversable;
 
-class AstroTimeSeries extends Data
+/** @implements IteratorAggregate<int, AstroTimeFrame> */
+final readonly class AstroTimeSeries implements Countable, IteratorAggregate
 {
-    /**
-     * @param  list<AstroTimeFrame>  $frames  Time-ordered frames, one per `-n` step.
-     */
-    public function __construct(
-        public readonly array $frames = [],
-    ) {}
+    /** @var list<AstroTimeFrame> */
+    public array $frames;
+
+    /** @param array<int, AstroTimeFrame> $frames time-ordered */
+    public function __construct(array $frames)
+    {
+        $this->frames = array_values($frames);
+    }
 
     public function count(): int
     {
         return count($this->frames);
     }
 
-    /**
-     * Look up a frame by its swetest timestamp token (`d.m.Y H:i:s`, e.g. `02.01.2026 12:00:00`).
-     */
-    public function at(string $timestamp): ?AstroTimeFrame
+    /** @return Traversable<int, AstroTimeFrame> */
+    public function getIterator(): Traversable
     {
-        $needle = trim($timestamp);
+        return new ArrayIterator($this->frames);
+    }
 
+    public function at(CarbonInterface $instant): ?AstroTimeFrame
+    {
         foreach ($this->frames as $frame) {
-            if ($frame->date->format('d.m.Y H:i:s') === $needle) {
+            if ($frame->at->equalTo($instant)) {
                 return $frame;
             }
         }
@@ -43,8 +51,12 @@ class AstroTimeSeries extends Data
 
     public function last(): ?AstroTimeFrame
     {
-        $n = count($this->frames);
+        return $this->frames[count($this->frames) - 1] ?? null;
+    }
 
-        return $n > 0 ? $this->frames[$n - 1] : null;
+    /** @return list<array<string, mixed>> */
+    public function toArray(): array
+    {
+        return array_map(static fn (AstroTimeFrame $f): array => $f->toArray(), $this->frames);
     }
 }

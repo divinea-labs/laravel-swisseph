@@ -3,139 +3,80 @@
 declare(strict_types=1);
 
 use Carbon\Carbon;
-use DivineaLabs\Swisseph\Enums\EphOptions;
+use DivineaLabs\Swisseph\Enums\EphemerisKind;
+use DivineaLabs\Swisseph\Enums\FixedStar;
+use DivineaLabs\Swisseph\Enums\OccultationScope;
 use DivineaLabs\Swisseph\Enums\PlanetBody;
+use DivineaLabs\Swisseph\Exceptions\InvalidLocationException;
+use DivineaLabs\Swisseph\Exceptions\InvalidStepCountException;
 use DivineaLabs\Swisseph\Exceptions\OccultationTargetNotSetException;
-use DivineaLabs\Swisseph\Support\Occultations\OccultationsBuilder;
+use DivineaLabs\Swisseph\Exceptions\UnsupportedEventBodyException;
+use DivineaLabs\Swisseph\Facades\Swisseph;
+use DivineaLabs\Swisseph\Native\CalculationOptions;
+use DivineaLabs\Swisseph\Native\Library;
 
 beforeEach(function () {
-    config()->set('swisseph.executable', '/bin/swetest');
-    config()->set('swisseph.ephemeris_dir', '/ephe');
-    config()->set('swisseph.eph_options', []);
+    requireNativeLibrary();
+    config()->set('swisseph.library', nativeLibraryPath());
+    config()->set('swisseph.ephemeris_dir', nativeEpheDir());
+    app()->instance(Library::class, new Library);
 });
 
-function buildArgs(OccultationsBuilder $builder): array
-{
-    return $builder->build()->arguments;
-}
+afterEach(fn () => Carbon::setTestNow());
 
 it('throws when no target is set', function () {
-    $builder = new OccultationsBuilder;
-
-    $builder->build();
+    Swisseph::occultations()->from('2024-01-01')->get();
 })->throws(OccultationTargetNotSetException::class);
 
-it('emits a star target via -pf -xf<name> and always -occult, global by default', function () {
-    $builder = (new OccultationsBuilder)->forStar('Aldebaran');
+it('searches a star or a body, the last one set', function () {
+    $star = Swisseph::occultations()->forBody(PlanetBody::MARS)->forStar(FixedStar::SPICA)->from('2024-01-01')->get()->first();
+    $body = Swisseph::occultations()->forStar(FixedStar::SPICA)->forBody(PlanetBody::MARS)->from('2024-01-01')->get()->first();
+    $named = Swisseph::occultations()->forStar('Spica')->from('2024-01-01')->get()->first();
 
-    $args = buildArgs($builder);
-
-    expect($args)->toContain('occult');
-    expect($args)->toContain('pf');
-    expect($args)->toContain('xfAldebaran');
-    expect($args)->toContain('n1');               // default count
-    expect($args)->not->toContain('local');       // global default
+    expect($star?->julianDay)->toBe($named?->julianDay)
+        ->and($body?->maxAt->format('Y-m-d'))->toBe('2024-05-05')
+        ->and($star?->julianDay)->not->toBe($body?->julianDay);
 });
 
-it('emits a planet target via -p<value>', function () {
-    $builder = (new OccultationsBuilder)->forBody(PlanetBody::JUPITER);
+it('is global by default and local at a place (latitude first)', function () {
+    $global = Swisseph::occultations()->forStar(FixedStar::ALDEBARAN)->from('2034-01-01')->get()->first();
+    $local = Swisseph::occultations()->forStar(FixedStar::ALDEBARAN)->local(52.2297, 21.0122, 100.0)->from('2034-01-01')->get()->first();
+    $globalAgain = Swisseph::occultations()->forStar(FixedStar::ALDEBARAN)->local(52.2297, 21.0122)->global()->from('2034-01-01')->get()->first();
 
-    $args = buildArgs($builder);
-
-    expect($args)->toContain('occult');
-    expect($args)->toContain('p5');                // Jupiter = 5
-    expect($args)->not->toContain('pf');
+    expect($global?->scope)->toBe(OccultationScope::GLOBAL)
+        ->and($local?->scope)->toBe(OccultationScope::LOCAL)
+        ->and($local?->isLocal())->toBeTrue()
+        ->and($local?->coreShadowKm)->toBeNull()
+        ->and($globalAgain?->julianDay)->toBe($global?->julianDay);
 });
 
-it('emits -local -geopos<lon>,<lat>,<elev> for local scope with float params', function () {
-    $builder = (new OccultationsBuilder)
-        ->forStar('Aldebaran')
-        ->local(21.0, 52.2, 100.0);
+it('searches backward', function () {
+    $events = Swisseph::occultations()->forBody(PlanetBody::MARS)->from('2024-01-01')->backward()->count(2)->get()->all();
 
-    $args = buildArgs($builder);
-
-    expect($args)->toContain('local');
-    expect($args)->toContain('geopos21,52.2,100');
+    expect($events)->toHaveCount(2)
+        ->and($events[0]->julianDay)->toBeGreaterThan($events[1]->julianDay)
+        ->and($events[0]->maxAt->lessThan(Carbon::parse('2024-01-01', 'UTC')))->toBeTrue();
 });
 
-it('defaults elevation to 0 in local scope', function () {
-    $builder = (new OccultationsBuilder)
-        ->forStar('Aldebaran')
-        ->local(21.0, 52.2);
+it('searches from now by default', function () {
+    Carbon::setTestNow(Carbon::parse('2024-01-01', 'UTC'));
 
-    expect(buildArgs($builder))->toContain('geopos21,52.2,0');
+    expect(Swisseph::occultations()->forBody(PlanetBody::MARS)->get()->first()?->maxAt->format('Y-m-d'))->toBe('2024-05-05');
 });
 
-it('emits -b<d.m.Y> from from()', function () {
-    $builder = (new OccultationsBuilder)
-        ->forStar('Aldebaran')
-        ->from('2033-08-01');
+it('uses the ephemeris of the options', function () {
+    $swiss = Swisseph::occultations()->forBody(PlanetBody::MARS)->from('2024-01-01')->get()->first();
+    $moshier = Swisseph::occultations()->forBody(PlanetBody::MARS)->from('2024-01-01')->options(new CalculationOptions(EphemerisKind::MOSHIER))->get()->first();
 
-    expect(buildArgs($builder))->toContain('b01.08.2033');
+    expect($moshier?->julianDay)->not->toBe($swiss?->julianDay)
+        ->and(abs($moshier->julianDay - $swiss->julianDay) * 86400)->toBeLessThan(5.0);
 });
 
-it('accepts a Carbon for from()', function () {
-    $builder = (new OccultationsBuilder)
-        ->forStar('Aldebaran')
-        ->from(Carbon::parse('2033-08-01', 'UTC'));
-
-    expect(buildArgs($builder))->toContain('b01.08.2033');
-});
-
-it('emits -n<count> from count()', function () {
-    $builder = (new OccultationsBuilder)
-        ->forStar('Aldebaran')
-        ->count(5);
-
-    expect(buildArgs($builder))->toContain('n5');
-});
-
-it('emits -bwd from backward()', function () {
-    $builder = (new OccultationsBuilder)
-        ->forStar('Aldebaran')
-        ->backward();
-
-    expect(buildArgs($builder))->toContain('bwd');
-});
-
-it('does not emit -bwd by default', function () {
-    $builder = (new OccultationsBuilder)->forStar('Aldebaran');
-
-    expect(buildArgs($builder))->not->toContain('bwd');
-});
-
-it('emits the executable and ephemeris dir from config', function () {
-    $builder = (new OccultationsBuilder)->forStar('Aldebaran');
-    $command = $builder->build();
-
-    expect($command->executable)->toBe('/bin/swetest');
-    expect($command->arguments)->toContain('edir/ephe');
-});
-
-it('propagates eph options through the shared trait', function () {
-    $builder = (new OccultationsBuilder)
-        ->forStar('Aldebaran')
-        ->withEphOptions(EphOptions::TRUE_POSITIONS);
-
-    expect(buildArgs($builder))->toContain('true');
-});
-
-it('combines star target, local scope, from, count and backward', function () {
-    $builder = (new OccultationsBuilder)
-        ->forStar('Aldebaran')
-        ->local(21.0, 52.2, 100.0)
-        ->from('2034-01-01')
-        ->count(3)
-        ->backward();
-
-    $args = buildArgs($builder);
-
-    expect($args)->toContain('occult');
-    expect($args)->toContain('pf');
-    expect($args)->toContain('xfAldebaran');
-    expect($args)->toContain('local');
-    expect($args)->toContain('geopos21,52.2,100');
-    expect($args)->toContain('b01.01.2034');
-    expect($args)->toContain('n3');
-    expect($args)->toContain('bwd');
-});
+it('rejects a count below one, an invalid place and bodies the Moon cannot occult', function (Closure $call, string $exception) {
+    expect($call)->toThrow($exception);
+})->with([
+    'count 0' => [fn () => Swisseph::occultations()->count(0), InvalidStepCountException::class],
+    'latitude 120' => [fn () => Swisseph::occultations()->local(120.0, 21.0), InvalidLocationException::class],
+    'the Moon' => [fn () => Swisseph::occultations()->forBody(PlanetBody::MOON)->get(), UnsupportedEventBodyException::class],
+    'the Earth' => [fn () => Swisseph::occultations()->forBody(PlanetBody::EARTH)->get(), UnsupportedEventBodyException::class],
+]);
