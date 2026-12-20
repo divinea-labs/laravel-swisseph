@@ -226,9 +226,13 @@ final class SwissEph
         $xpin[1] = $lat;
         $serr = $this->charBuffer();
         $pos = $this->ffi->swe_house_pos($armc, $geoLat, $eps, ord($system), $xpin, $serr);
-        $msg = FFI::string($serr);
-        if ($msg !== '') {
-            throw new HousePositionFailedException("swe_house_pos({$system}): {$msg}");
+        // swe_house_pos reports failure by returning 0 (a valid position is >= 1). Its message is
+        // also set alongside a valid position, as a warning: "using simplified algorithm for
+        // system L/Q", Koch's "doubtful result in circumpolar area", Gauquelin's "Otto Ludwig
+        // procedure within circumpolar regions".
+        if ($pos < 1.0) {
+            $msg = trim(FFI::string($serr));
+            throw new HousePositionFailedException("swe_house_pos({$system}): ".($msg !== '' ? $msg : 'failed'));
         }
 
         return $pos;

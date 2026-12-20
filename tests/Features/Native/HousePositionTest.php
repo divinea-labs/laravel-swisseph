@@ -233,3 +233,25 @@ it('fails for a point the house system cannot place', function () {
         system: HouseSystems::KOCH,
     ))->toThrow(CalculationFailedException::class, 'Koch house position failed');
 });
+
+it('keeps the house position Swiss Ephemeris computes alongside a warning', function (HouseSystems $system) {
+    // swe_house_pos fills serr with "using simplified algorithm for system L/Q" while returning a valid
+    // position; only a returned 0 is a failure.
+    $place = new GeoPosition(52.2297, 21.0122);
+    $frame = housePositionSunFrame($system, $place);
+
+    foreach ($frame->bodies as $body) {
+        expect($body->housePosition)->not->toBeNull()
+            ->and($body->housePosition)->toBeGreaterThanOrEqual(1.0)->toBeLessThan(13.0);
+    }
+
+    $sun = $frame->bodies['sun'];
+    $house = (int) floor($sun->housePosition);
+    $from = $frame->houses->cusp($house);
+    $to = $frame->houses->cusp($house % 12 + 1);
+    $span = fmod($to - $from + 360.0, 360.0);
+    $offset = fmod($sun->ecliptic->longitude - $from + 360.0, 360.0);
+
+    // the simplified algorithm places a point between the system's own cusps
+    expect($offset)->toBeLessThan($span);
+})->with([HouseSystems::PULLEN_S_DELTA, HouseSystems::PULLEN_S_RATIO]);
