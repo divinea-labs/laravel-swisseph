@@ -2,7 +2,7 @@
 
 All notable changes to `laravel-swisseph` will be documented in this file.
 
-## Unreleased
+## v1.0.1 — A body a house system cannot place no longer fails the frame - 2026-12-20
 
 ### Fixed
 
