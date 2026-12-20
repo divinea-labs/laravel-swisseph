@@ -2,7 +2,7 @@
 
 All notable changes to `laravel-swisseph` will be documented in this file.
 
-## Unreleased
+## v1.0.2 — A house position computed with a warning is kept - 2026-12-20
 
 ### Fixed
 
