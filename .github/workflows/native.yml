@@ -132,7 +132,7 @@ jobs:
           cp /tmp/swe/ephe/*.se1 build/ephe-fpm/
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       # The image (php:8.4-fpm, nginx, libswe.so from native/build.sh) changes only with
       # tests/fpm/Dockerfile, nginx.conf, start.sh or native/build.sh: its layers come from the cache.
