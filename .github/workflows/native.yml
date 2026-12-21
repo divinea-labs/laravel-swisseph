@@ -137,7 +137,7 @@ jobs:
       # The image (php:8.4-fpm, nginx, libswe.so from native/build.sh) changes only with
       # tests/fpm/Dockerfile, nginx.conf, start.sh or native/build.sh: its layers come from the cache.
       - name: Build the php-fpm image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: tests/fpm
           build-contexts: native=native
