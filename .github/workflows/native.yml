@@ -46,7 +46,7 @@ jobs:
 
       - name: Cache Swiss Ephemeris build and data
         id: swe-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: build
           key: swisseph-${{ env.SWISSEPH_TAG }}-${{ hashFiles('native/build.sh', '.github/workflows/native.yml') }}
@@ -112,7 +112,7 @@ jobs:
 
       - name: Cache the 1800-2399 ephemeris files
         id: ephe-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: build/ephe-fpm
           key: swisseph-ephe-18-${{ env.SWISSEPH_TAG }}-${{ hashFiles('native/build.sh') }}
