@@ -254,6 +254,7 @@ Purpose: Planet/body identifiers (Swiss Ephemeris body numbers), with `getName()
 | PLUTO_PICKERING | 54 | Pluto (Pickering) |
 | VULCAN | 55 | Vulcan |
 | SELENA | 56 | Selena / White Moon |
+| PROSERPINA | 57 | Proserpina |
 | WALDEMATH | 58 | Waldemath |
 
 ### Additional information (from `getAdditionalInformation()`)

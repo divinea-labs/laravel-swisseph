@@ -60,7 +60,8 @@ function expectOracleTimes(array $actual, array $expected): void
 /** @return list<PlanetBody> every body swetest can select for an event and the library can rise */
 function riseOracleBodies(): array
 {
-    $excluded = [PlanetBody::EARTH, PlanetBody::ECL_NUT, PlanetBody::NPLANETS, PlanetBody::INTP_APOG];
+    $excluded = [PlanetBody::EARTH, PlanetBody::ECL_NUT, PlanetBody::NPLANETS, PlanetBody::INTP_APOG,
+        PlanetBody::PROSERPINA]; // swetest has no letter for it; PositionsOracleTest compares its position
 
     return array_values(array_filter(PlanetBody::cases(), fn (PlanetBody $b) => ! in_array($b, $excluded, true)));
 }

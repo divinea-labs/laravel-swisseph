@@ -2,6 +2,13 @@
 
 All notable changes to `laravel-swisseph` will be documented in this file.
 
+## v1.1.0 — Proserpina - 2027-01-01
+
+### Added
+
+- **`PlanetBody::PROSERPINA`** (57, slug `proserpina`): the hypothetical planet of Swiss Ephemeris' `seorbel.txt`,
+  the one fictitious body of that range the enum left out.
+
 ## v1.0.2 — A house position computed with a warning is kept - 2026-12-20
 
 ### Fixed

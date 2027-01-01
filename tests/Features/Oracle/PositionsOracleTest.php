@@ -69,6 +69,10 @@ it('computes the default bodies as apparent positions like swetest', function ()
     expectEclipticLikeOracle($frame, ['p0123456789mtA']);
 });
 
+it('computes Proserpina like swetest -pz -xz18', function () {
+    expectEclipticLikeOracle(positionsOracleFrame([BodyRef::planet(PlanetBody::PROSERPINA)]), ['pz', 'xz18']);
+});
+
 it('computes true positions without nutation like swetest -true -nonut', function () {
     $frame = positionsOracleFrame(options: new CalculationOptions(truePositions: true, noNutation: true));
 
