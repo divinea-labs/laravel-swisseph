@@ -32,6 +32,7 @@ function orbitalOracleBodies(): array
     $rejected = [
         PlanetBody::SUN, PlanetBody::ECL_NUT, PlanetBody::NPLANETS, PlanetBody::MEAN_NODE, PlanetBody::TRUE_NODE,
         PlanetBody::MEAN_APOG, PlanetBody::OSCU_APOG, PlanetBody::INTP_APOG, PlanetBody::INTP_PERG,
+        PlanetBody::PROSERPINA, // swetest has no letter for it; PositionsOracleTest compares its position
     ];
 
     return array_values(array_filter(PlanetBody::cases(), fn (PlanetBody $b) => ! in_array($b, $rejected, true)));

@@ -50,6 +50,7 @@ enum PlanetBody: int
     case PLUTO_PICKERING = 54;
     case VULCAN = 55;
     case SELENA = 56;
+    case PROSERPINA = 57;
     case WALDEMATH = 58;
 
     public function getName(): string
@@ -97,6 +98,7 @@ enum PlanetBody: int
             self::PLUTO_PICKERING => 'Pluto (Pickering)',
             self::VULCAN => 'Vulcan',
             self::SELENA => 'Selena / White Moon',
+            self::PROSERPINA => 'Proserpina',
             self::WALDEMATH => 'Waldemath',
         };
     }
@@ -153,6 +155,7 @@ enum PlanetBody: int
             self::PLUTO_PICKERING => 'pluto_pickering',
             self::VULCAN => 'vulcan',
             self::SELENA => 'selena',
+            self::PROSERPINA => 'proserpina',
             self::WALDEMATH => 'waldemath',
         };
     }

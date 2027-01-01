@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use DivineaLabs\Swisseph\Enums\PlanetBody;
+use DivineaLabs\Swisseph\Native\Constants;
 
 it('gives every case a slug', function () {
     foreach (PlanetBody::cases() as $case) {
@@ -32,4 +33,9 @@ it('names the bodies the API actually exposes', function () {
         ->and(PlanetBody::MEAN_APOG->slug())->toBe('mean_apogee')
         ->and(PlanetBody::TRUE_NODE->slug())->toBe('true_node')
         ->and(PlanetBody::MEAN_NODE->slug())->toBe('mean_node');
+});
+
+it('carries every fictitious body Swiss Ephemeris numbers from 40 to 58', function () {
+    expect(array_diff(range(40, 58), array_column(PlanetBody::cases(), 'value')))->toBe([])
+        ->and(PlanetBody::PROSERPINA->value)->toBe(Constants::SE_PROSERPINA);
 });

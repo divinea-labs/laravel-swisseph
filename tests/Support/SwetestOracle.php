@@ -115,6 +115,7 @@ final class SwetestOracle
         $letters = '0123456789mtABCDEFGHIcg';
         $letter = match (true) {
             $body->value >= 0 && $body->value <= 22 => $letters[$body->value],
+            $body === PlanetBody::PROSERPINA => throw new RuntimeException('swetest has no letter for Proserpina; ask with -pz -xz18 (positions only)'),
             $body->value >= 40 && $body->value <= 58 => 'JKLMNOPQRSTUVWXYZ?w'[$body->value - 40],
             default => throw new RuntimeException("swetest has no letter for {$body->name}"),
         };

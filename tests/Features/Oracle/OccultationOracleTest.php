@@ -89,7 +89,9 @@ dataset('occultation oracle cases', function () {
 
     // Every body the builder accepts (not the Moon, the Earth, the lunar points, nor non-bodies).
     $rejected = [PlanetBody::MOON, PlanetBody::EARTH, PlanetBody::MEAN_NODE, PlanetBody::TRUE_NODE, PlanetBody::MEAN_APOG,
-        PlanetBody::OSCU_APOG, PlanetBody::INTP_APOG, PlanetBody::INTP_PERG, PlanetBody::ECL_NUT, PlanetBody::NPLANETS];
+        PlanetBody::OSCU_APOG, PlanetBody::INTP_APOG, PlanetBody::INTP_PERG, PlanetBody::ECL_NUT, PlanetBody::NPLANETS,
+        // swetest -occult ignores -xz18, its only way to name Proserpina, and answers with a solar eclipse.
+        PlanetBody::PROSERPINA];
     foreach (PlanetBody::cases() as $body) {
         if (! in_array($body, $rejected, true)) {
             $cases["body {$body->name}"] = [fn () => occultationOracleCase($body)];
